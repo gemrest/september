@@ -144,51 +144,37 @@ fn policy_from_response(
 }
 
 fn disallowed_paths(policy: &str, user_agent: &str) -> Vec<String> {
-  let mut groups = Vec::new();
-  let mut agents = Vec::new();
   let mut paths = Vec::new();
-  let mut has_directive = false;
+  let mut group_applies = false;
+  let mut group_has_directive = false;
 
   for line in policy.lines() {
-    let line = line.split('#').next().unwrap_or("").trim();
+    let line = line.split('#').next().unwrap_or("");
     let Some((field, value)) = line.split_once(':') else {
       continue;
     };
     let field = field.trim();
     let value = value.trim();
+    let is_disallow = field.eq_ignore_ascii_case("disallow");
 
     if field.eq_ignore_ascii_case("user-agent") {
-      if has_directive {
-        groups.push((agents, paths));
-        agents = Vec::new();
-        paths = Vec::new();
-        has_directive = false;
+      // A user-agent line after a directive starts a new group.
+      if group_has_directive {
+        group_applies = false;
+        group_has_directive = false;
       }
 
-      agents.push(value.to_ascii_lowercase());
-    } else if !agents.is_empty()
-      && (field.eq_ignore_ascii_case("allow")
-        || field.eq_ignore_ascii_case("disallow"))
-    {
-      has_directive = true;
+      group_applies |= value == "*" || value.eq_ignore_ascii_case(user_agent);
+    } else if is_disallow || field.eq_ignore_ascii_case("allow") {
+      group_has_directive = true;
 
-      if field.eq_ignore_ascii_case("disallow") && !value.is_empty() {
+      if group_applies && is_disallow && !value.is_empty() {
         paths.push(value.to_string());
       }
     }
   }
 
-  if !agents.is_empty() {
-    groups.push((agents, paths));
-  }
-
-  groups
-    .into_iter()
-    .filter(|(agents, _)| {
-      agents.iter().any(|agent| agent == "*" || agent == user_agent)
-    })
-    .flat_map(|(_, paths)| paths)
-    .collect()
+  paths
 }
 
 impl CachedPolicy {
