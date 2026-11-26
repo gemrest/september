@@ -13,9 +13,10 @@ mod environment;
 mod gemini;
 mod html;
 mod http09;
+mod proxy;
 mod response;
 mod robots;
-mod url;
+mod route;
 
 use {actix_web::web, response::default};
 

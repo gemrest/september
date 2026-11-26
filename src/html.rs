@@ -1,5 +1,8 @@
 use {
-  crate::{environment::ENVIRONMENT, url::matches_pattern},
+  crate::{
+    environment::ENVIRONMENT,
+    route::{Route, matches_pattern},
+  },
   germ::{ast::Node, convert::html::Renderer},
   std::fmt::Write,
   url::Url,
@@ -110,7 +113,7 @@ fn align_adjacent_links(html: &mut String, previous_link_count: usize) {
 
 struct ProxyRenderer<'a> {
   url:                          &'a Url,
-  configuration: &'a crate::response::configuration::Configuration,
+  route:                        Route,
   title:                        String,
   previous_link_count:          Option<usize>,
   condense_links:               bool,
@@ -148,13 +151,12 @@ impl ProxyRenderer<'_> {
         .next()
         .unwrap_or_default();
 
-      if self.configuration.proxy
-        || self.configuration.no_css
+      if self.route != Route::Root
         || destination_host != self.url.host_str().unwrap_or_default()
       {
         href = format!(
           "/{}/{}",
-          if self.configuration.no_css { "nocss" } else { "proxy" },
+          if self.route == Route::NoCss { "nocss" } else { "proxy" },
           href.trim_start_matches("gemini://")
         );
       } else {
@@ -284,11 +286,11 @@ impl Renderer for ProxyRenderer<'_> {
 pub fn from_gemini(
   content: &str,
   url: &Url,
-  configuration: &crate::response::configuration::Configuration,
+  route: Route,
 ) -> Option<(String, String)> {
   let mut renderer = ProxyRenderer {
     url,
-    configuration,
+    route,
     title: String::new(),
     previous_link_count: None,
     condense_links: ENVIRONMENT
@@ -314,7 +316,7 @@ mod tests {
       embedded_image, from_gemini, link_from_host_href, render_text,
       resolve_link,
     },
-    crate::response::configuration::Configuration,
+    crate::route::Route,
     url::Url,
   };
 
@@ -360,8 +362,7 @@ mod tests {
   #[test]
   fn closes_a_final_link_paragraph() {
     let url = Url::parse("gemini://example.org/current").unwrap();
-    let (_, html) =
-      from_gemini("=> /next Next\n", &url, &Configuration::default()).unwrap();
+    let (_, html) = from_gemini("=> /next Next\n", &url, Route::Root).unwrap();
 
     assert!(html.contains("<p>"));
     assert!(html.ends_with("</p>"));
@@ -373,7 +374,7 @@ mod tests {
     let (title, html) = from_gemini(
       "# *Title*\nText **bold**\n* One\n* Two\n> Quote\n```alt\n<&>\"'\n\n```",
       &url,
-      &Configuration::default(),
+      Route::Root,
     )
     .unwrap();
 
@@ -394,7 +395,7 @@ mod tests {
     let (_, html) = from_gemini(
       "=> /one One\n\n=> /two Two\n# Heading\n=> /three Three",
       &url,
-      &Configuration::default(),
+      Route::Root,
     )
     .unwrap();
 
@@ -408,12 +409,8 @@ mod tests {
     let url = Url::parse("gemini://example.org/current").unwrap();
 
     assert!(
-      from_gemini(
-        "Text\n=> //[invalid Broken\n# Heading",
-        &url,
-        &Configuration::default(),
-      )
-      .is_none()
+      from_gemini("Text\n=> //[invalid Broken\n# Heading", &url, Route::Root,)
+        .is_none()
     );
   }
 
@@ -424,8 +421,7 @@ mod tests {
                    onerror=alert(1)>\n* 1. <img src=x onerror=alert(1)>\n> 1. \
                    <img src=x onerror=alert(1)>\n";
     let url = Url::parse("gemini://example.org/current").unwrap();
-    let (title, html) =
-      from_gemini(gemtext, &url, &Configuration::default()).unwrap();
+    let (title, html) = from_gemini(gemtext, &url, Route::Root).unwrap();
 
     assert!(!title.contains("<img"));
     assert!(!html.contains("<img"));

@@ -12,7 +12,6 @@ use {
 const CACHE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 const UNAVAILABLE_CACHE_LIFETIME: Duration = Duration::from_secs(60);
 const MAXIMUM_POLICY_LENGTH: usize = 512 * 1024;
-const REDIRECT_LIMIT: usize = 5;
 const VIRTUAL_USER_AGENT: &str = "webproxy";
 
 static POLICIES: LazyLock<Mutex<HashMap<String, CachedPolicy>>> =
@@ -95,13 +94,10 @@ async fn fetch_policy(url: &Url) -> Option<Vec<String>> {
   robots_url.set_query(None);
   robots_url.set_fragment(None);
 
-  for _ in 0..=REDIRECT_LIMIT {
+  for _ in 0..=gemini::REDIRECT_LIMIT {
     let response = gemini::request(&robots_url).await.ok()?;
 
-    if matches!(
-      response.status(),
-      Status::PermanentRedirect | Status::TemporaryRedirect
-    ) {
+    if gemini::is_redirect(*response.status()) {
       robots_url = robots_url.join(&response.meta()).ok()?;
 
       continue;

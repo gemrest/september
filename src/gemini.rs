@@ -1,11 +1,13 @@
 use {
-  germ::request::{CertificateStore, RequestOptions, Response},
+  germ::request::{CertificateStore, RequestOptions, Response, Status},
   std::{
     collections::HashMap,
     sync::{LazyLock, Mutex},
   },
   url::Url,
 };
+
+pub const REDIRECT_LIMIT: usize = 5;
 
 const MAXIMUM_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 const MAXIMUM_CACHED_CERTIFICATES: usize = 4096;
@@ -88,6 +90,10 @@ pub async fn request(url: &Url) -> anyhow::Result<Response> {
     &REQUEST_OPTIONS,
   )
   .await
+}
+
+pub const fn is_redirect(status: Status) -> bool {
+  matches!(status, Status::PermanentRedirect | Status::TemporaryRedirect)
 }
 
 #[cfg(test)]
