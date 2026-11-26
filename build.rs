@@ -1,51 +1,24 @@
-use std::{fs, path::Path, process::Command};
+use std::process::Command;
 
-fn git_directory() -> Option<std::path::PathBuf> {
-  let directory = Path::new(".git");
+fn git(arguments: &[&str]) -> Option<String> {
+  let output = Command::new("git").args(arguments).output().ok()?;
+  let text = String::from_utf8(output.stdout).ok()?.trim().to_string();
 
-  if directory.is_dir() {
-    return Some(directory.to_path_buf());
-  }
-
-  let content = fs::read_to_string(directory).ok()?;
-  let path = Path::new(content.trim().strip_prefix("gitdir: ")?);
-
-  if path.is_absolute() {
-    Some(path.to_path_buf())
-  } else {
-    Some(directory.parent()?.join(path))
-  }
-}
-
-fn git_sha() -> Option<String> {
-  let output = Command::new("git").args(["rev-parse", "HEAD"]).output().ok()?;
-
-  if !output.status.success() {
-    return None;
-  }
-
-  let sha = String::from_utf8(output.stdout).ok()?.trim().to_string();
-
-  if sha.is_empty() { None } else { Some(sha) }
+  (output.status.success() && !text.is_empty()).then_some(text)
 }
 
 fn main() {
-  if let Some(git_dir) = git_directory() {
-    let head_path = git_dir.join("HEAD");
+  // Asking Git for these paths keeps them correct in worktrees, where `.git`
+  // is a file and branch references live in the main checkout.
+  let head_path = git(&["rev-parse", "--git-path", "HEAD"]);
+  let branch_path = git(&["symbolic-ref", "--quiet", "HEAD"])
+    .and_then(|branch| git(&["rev-parse", "--git-path", &branch]));
+  let sha =
+    git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "UNKNOWN".to_string());
 
-    println!("cargo:rerun-if-changed={}", head_path.display());
-
-    if let Ok(head_contents) = fs::read_to_string(&head_path) {
-      if let Some(reference) = head_contents.trim().strip_prefix("ref: ") {
-        println!(
-          "cargo:rerun-if-changed={}",
-          git_dir.join(reference).display()
-        );
-      }
-    }
+  for path in head_path.iter().chain(&branch_path) {
+    println!("cargo:rerun-if-changed={path}");
   }
-
-  let sha = git_sha().unwrap_or_else(|| "UNKNOWN".to_string());
 
   println!("cargo:rustc-env=GIT_SHA={sha}");
 }
