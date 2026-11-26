@@ -17,7 +17,7 @@ mod response;
 mod robots;
 mod url;
 
-use {actix_web::web, log::warn, response::default, std::env::var};
+use {actix_web::web, response::default};
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
@@ -38,18 +38,7 @@ async fn main() -> std::io::Result<()> {
       .default_service(web::get().to(default))
       .wrap(actix_web::middleware::Logger::default())
   })
-  .bind((
-    "0.0.0.0",
-    var("PORT").map_or(80, |port| match port.parse::<_>() {
-      Ok(port) => port,
-      Err(e) => {
-        warn!("could not use PORT from environment variables: {e}");
-        warn!("proceeding with default port: 80");
-
-        80
-      }
-    }),
-  ))?
+  .bind(("0.0.0.0", environment::ENVIRONMENT.port))?
   .run()
   .await
 }

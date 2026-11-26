@@ -317,22 +317,15 @@ async fn default_inner(
     }
   }
 
-  if let Some(plain_texts) = &ENVIRONMENT.plain_text_route {
-    if plain_texts.split(',').any(|r| {
-      matches_pattern(r, http_request.path())
-        || matches_pattern(r, http_request.path().trim_end_matches('/'))
-    }) {
-      return Ok(
-        HttpResponse::build(http_status)
-          .content_type(format!("text/plain; charset={charset}"))
-          .body(
-            response
-              .content()
-              .as_ref()
-              .map_or_else(String::default, String::clone),
-          ),
-      );
-    }
+  if ENVIRONMENT.plain_text_route.iter().any(|pattern| {
+    matches_pattern(pattern, http_request.path())
+      || matches_pattern(pattern, http_request.path().trim_end_matches('/'))
+  }) {
+    return Ok(
+      HttpResponse::build(http_status)
+        .content_type(format!("text/plain; charset={charset}"))
+        .body(response.content().unwrap_or_default()),
+    );
   }
 
   if *response.status() == germ::request::Status::Input

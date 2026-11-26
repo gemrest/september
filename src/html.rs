@@ -166,21 +166,24 @@ impl ProxyRenderer<'_> {
       }
     }
 
-    if let Some(patterns) = &ENVIRONMENT.keep_gemini {
-      if (href.starts_with('/') || !href.contains("://")) && !external_scheme {
-        let temporary_href = link_from_host_href(self.url, &href)?;
-        let is_excluded = patterns
-          .iter()
-          .filter_map(|pattern| pattern.strip_prefix('!'))
-          .any(|pattern| matches_pattern(pattern, &temporary_href));
-        let is_included = patterns
-          .iter()
-          .filter(|pattern| !pattern.starts_with('!'))
-          .any(|pattern| matches_pattern(pattern, &temporary_href));
+    let patterns = &ENVIRONMENT.keep_gemini;
 
-        if is_included && !is_excluded {
-          href = temporary_href;
-        }
+    if !patterns.is_empty()
+      && (href.starts_with('/') || !href.contains("://"))
+      && !external_scheme
+    {
+      let temporary_href = link_from_host_href(self.url, &href)?;
+      let is_excluded = patterns
+        .iter()
+        .filter_map(|pattern| pattern.strip_prefix('!'))
+        .any(|pattern| matches_pattern(pattern, &temporary_href));
+      let is_included = patterns
+        .iter()
+        .filter(|pattern| !pattern.starts_with('!'))
+        .any(|pattern| matches_pattern(pattern, &temporary_href));
+
+      if is_included && !is_excluded {
+        href = temporary_href;
       }
     }
 
