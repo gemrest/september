@@ -37,39 +37,41 @@ fn remainder_after_route_segment<'a>(
   }
 }
 
-pub fn matches_pattern(pattern: &str, path: &str) -> bool {
-  if !pattern.contains('*') {
-    return path == pattern;
-  }
-
-  let mut parts = pattern.split('*').peekable();
-  let mut position = if pattern.starts_with('*') {
-    0
-  } else {
-    let first = parts.next().unwrap_or("");
-
-    if !path.starts_with(first) {
-      return false;
-    }
-
-    first.len()
+pub fn matches_pattern(pattern: &str, candidate: &str) -> bool {
+  let mut parts = pattern.split('*');
+  let (Some(first), Some(last)) = (parts.next(), parts.next_back()) else {
+    return candidate == pattern;
+  };
+  let Some(mut remainder) = candidate.strip_prefix(first) else {
+    return false;
   };
 
-  while let Some(part) = parts.next() {
-    let is_last = parts.peek().is_none();
+  for part in parts {
+    let Some(position) = remainder.find(part) else {
+      return false;
+    };
 
-    if is_last {
-      if !pattern.ends_with('*') && !path[position..].ends_with(part) {
-        return false;
-      }
-    } else if !part.is_empty() {
-      if let Some(found) = path[position..].find(part) {
-        position += found + part.len();
-      } else {
-        return false;
-      }
-    }
+    remainder = &remainder[position + part.len()..];
   }
 
-  true
+  remainder.ends_with(last)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::matches_pattern;
+
+  #[test]
+  fn matches_wildcards_anywhere_in_a_pattern() {
+    assert!(matches_pattern("*", ""));
+    assert!(matches_pattern("/robots.txt", "/robots.txt"));
+    assert!(!matches_pattern("/robots.txt", "/robots.txt/"));
+    assert!(matches_pattern("*.xml", "/feed/atom.xml"));
+    assert!(!matches_pattern("*.xml", "/feed/atom.xml.txt"));
+    assert!(matches_pattern("gemini://*", "gemini://example.org/"));
+    assert!(matches_pattern("*fuwn.me/*", "gemini://fuwn.me/uptime"));
+    assert!(matches_pattern("/a*b*c", "/a-b-b-c"));
+    assert!(!matches_pattern("/a*b*c", "/a-c-b"));
+    assert!(!matches_pattern("/ab*b", "/ab"));
+  }
 }
