@@ -78,6 +78,8 @@ fn cached_policy(origin: &str) -> Option<CachedPolicy> {
 fn origin(url: &Url) -> String { url[..url::Position::BeforePath].to_string() }
 
 fn is_disallowed(paths: &[String], path: &str) -> bool {
+  // Gemini treats an empty path as the root, so rules for "/" must cover it.
+  let path = if path.is_empty() { "/" } else { path };
   let decoded_path =
     percent_encoding::percent_decode_str(path).decode_utf8_lossy();
 
@@ -255,6 +257,7 @@ mod tests {
 
     assert!(is_disallowed(&paths, url.path()));
     assert!(!is_disallowed(&paths, "/public"));
+    assert!(is_disallowed(&["/".to_string()], ""));
   }
 
   #[test]
