@@ -43,15 +43,13 @@ fn link_from_host_href(url: &Url, href: &str) -> Option<String> {
 }
 
 fn resolve_link(url: &Url, href: &str) -> Option<String> {
-  if href.starts_with('/') && !href.starts_with("//") {
-    return if href.starts_with("/proxy/") {
-      link_from_host_href(url, href)
-    } else {
-      Some(url.join(href).ok()?.to_string())
-    };
+  if href.starts_with("/proxy/") {
+    return link_from_host_href(url, href);
   }
 
-  if href.contains(':') {
+  let is_host_relative = href.starts_with('/') && !href.starts_with("//");
+
+  if href.contains(':') && !is_host_relative {
     return Some(href.to_string());
   }
 
@@ -100,23 +98,14 @@ fn embedded_image(href: &str, label: &str, mode: &str) -> Option<String> {
   Some(html)
 }
 
-fn align_adjacent_links(html: &str, previous_link_count: usize) -> String {
+fn align_adjacent_links(html: &mut String, previous_link_count: usize) {
   if previous_link_count == 0 {
-    return html.to_string();
+    return;
   }
 
-  html.rfind(GEMINI_FRAGMENT).map_or_else(
-    || html.to_string(),
-    |position| {
-      let mut result =
-        String::with_capacity(html.len() - GEMINI_FRAGMENT.len());
-
-      result.push_str(&html[..position]);
-      result.push_str(&html[position + GEMINI_FRAGMENT.len()..]);
-
-      result
-    },
-  )
+  if let Some(position) = html.rfind(GEMINI_FRAGMENT) {
+    html.replace_range(position..position + GEMINI_FRAGMENT.len(), "");
+  }
 }
 
 struct ProxyRenderer<'a> {
@@ -133,8 +122,7 @@ impl ProxyRenderer<'_> {
   fn close_links(&mut self, html: &mut String) {
     if let Some(previous_link_count) = self.previous_link_count.take() {
       html.push_str("</p>");
-
-      *html = align_adjacent_links(html, previous_link_count);
+      align_adjacent_links(html, previous_link_count);
     }
   }
 
@@ -181,20 +169,17 @@ impl ProxyRenderer<'_> {
     if let Some(patterns) = &ENVIRONMENT.keep_gemini {
       if (href.starts_with('/') || !href.contains("://")) && !external_scheme {
         let temporary_href = link_from_host_href(self.url, &href)?;
-        let should_exclude = patterns
+        let is_excluded = patterns
           .iter()
-          .filter(|pattern| pattern.starts_with('!'))
-          .any(|pattern| matches_pattern(&pattern[1..], &temporary_href));
+          .filter_map(|pattern| pattern.strip_prefix('!'))
+          .any(|pattern| matches_pattern(pattern, &temporary_href));
+        let is_included = patterns
+          .iter()
+          .filter(|pattern| !pattern.starts_with('!'))
+          .any(|pattern| matches_pattern(pattern, &temporary_href));
 
-        if !should_exclude {
-          let should_include = patterns
-            .iter()
-            .filter(|pattern| !pattern.starts_with('!'))
-            .any(|pattern| matches_pattern(pattern, &temporary_href));
-
-          if should_include {
-            href = temporary_href;
-          }
+        if is_included && !is_excluded {
+          href = temporary_href;
         }
       }
     }
@@ -212,8 +197,7 @@ impl ProxyRenderer<'_> {
 
     if let Some(previous_link_count) = self.previous_link_count {
       if self.condense_links || self.condense_links_under_heading {
-        *html = align_adjacent_links(html, previous_link_count);
-
+        align_adjacent_links(html, previous_link_count);
         html.push_str(r#" <span class="gemini-fragment">|</span> "#);
 
         self.previous_link_count = Some(previous_link_count + 1);
@@ -306,8 +290,8 @@ pub fn from_gemini(
     previous_link_count: None,
     condense_links: ENVIRONMENT
       .condense_links
-      .contains(&url.path().to_string())
-      || ENVIRONMENT.condense_links.contains(&"*".to_string()),
+      .iter()
+      .any(|path| path == "*" || path == url.path()),
     condense_links_under_heading: false,
     link_failed: false,
   };
