@@ -22,7 +22,7 @@ use {actix_web::web, response::default};
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
-  dotenv::dotenv().ok();
+  dotenvy::dotenv().ok();
   pretty_env_logger::formatted_builder()
     .parse_filters(
       &std::env::var("RUST_LOG")
