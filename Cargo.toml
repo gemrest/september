@@ -24,7 +24,7 @@ germ = { version = "0.7.1", default-features = false, features = ["ast", "conver
 anyhow = "1"
 actix-web = "4.11.0"
 tokio = { version = "1", features = ["net", "io-util", "time"] }
-pretty_env_logger = "0.5.0"
+pretty_env_logger = "0.6.0"
 log = "0.4.27"
 dotenv = "0.15.0"
 url = "2.5.4"
