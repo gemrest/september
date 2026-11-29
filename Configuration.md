@@ -19,10 +19,10 @@ PORT=1337
 
 Root Gemini capsule to proxy when not visiting a "/proxy" route
 
-If no `ROOT` is provided, `ROOT` will default to `"gemini://fuwn.me"`.
+If no `ROOT` is provided, `ROOT` will default to `"gemini://fuwn.net"`.
 
 ```dotenv
-ROOT=gemini://fuwn.me
+ROOT=gemini://fuwn.net
 ```
 
 ## `CSS_EXTERNAL`
@@ -46,8 +46,8 @@ using the `!` character
 
 ```dotenv
 # These rules ensure that all Gemini URLs will be left untouched in the proxied
-# HTML response except for URLs under the "fuwn.me" domain
-KEEP_GEMINI=!*fuwn.me/*,gemini://*
+# HTML response except for URLs under the "fuwn.net" domain
+KEEP_GEMINI=!*fuwn.net/*,gemini://*
 ```
 
 ## `HEAD`

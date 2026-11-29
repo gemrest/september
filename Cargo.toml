@@ -3,7 +3,7 @@
 [package]
 name = "september"
 version = "0.6.1"
-authors = ["Fuwn <contact@fuwn.me>"]
+authors = ["Fuwn <contact@fuwn.net>"]
 edition = "2021"
 description = "A simple and efficient Gemini-to-HTTP proxy."
 readme = "README.md"

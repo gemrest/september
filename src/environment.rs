@@ -29,10 +29,10 @@ impl Environment {
       root:                       variable("ROOT").unwrap_or_else(|| {
         log::warn!(
           "could not use ROOT from environment variables, proceeding with \
-           default root: gemini://fuwn.me"
+           default root: gemini://fuwn.net"
         );
 
-        "gemini://fuwn.me".to_string()
+        "gemini://fuwn.net".to_string()
       }),
       css_external:               variable("CSS_EXTERNAL"),
       primary_color:              variable("PRIMARY_COLOR")

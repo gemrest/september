@@ -78,7 +78,7 @@ mod tests {
     assert!(matches_pattern("*.xml", "/feed/atom.xml"));
     assert!(!matches_pattern("*.xml", "/feed/atom.xml.txt"));
     assert!(matches_pattern("gemini://*", "gemini://example.org/"));
-    assert!(matches_pattern("*fuwn.me/*", "gemini://fuwn.me/uptime"));
+    assert!(matches_pattern("*fuwn.net/*", "gemini://fuwn.net/uptime"));
     assert!(matches_pattern("/a*b*c", "/a-b-b-c"));
     assert!(!matches_pattern("/a*b*c", "/a-c-b"));
     assert!(!matches_pattern("/ab*b", "/ab"));

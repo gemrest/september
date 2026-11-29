@@ -24,7 +24,7 @@ const UNRESERVED_QUERY_CHARACTERS: &AsciiSet =
   &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 const BARE_PROXY_ROUTE_PAGE: &str = r"<h1>September</h1>
 <p>This is a proxy path. Specify a Gemini URL without the protocol (<code>gemini://</code>) to proxy it.</p>
-<p>To proxy <code>gemini://fuwn.me/uptime</code>, visit <code>https://fuwn.me/proxy/fuwn.me/uptime</code>.</p>
+<p>To proxy <code>gemini://fuwn.net/uptime</code>, visit <code>https://fuwn.net/proxy/fuwn.net/uptime</code>.</p>
 <p>Additionally, you may visit <code>/raw</code> to view the raw Gemini content, or <code>/nocss</code> to view the content without CSS.</p>
 ";
 

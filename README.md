@@ -10,9 +10,9 @@ September remains simple, but packs more features than you could imagine, all co
 
 ## Usage
 
-A production deployment of September can be found at <https://fuwn.me>, with the root capsule set as [gemini://fuwn.me](gemini://fuwn.me).
+A production deployment of September can be found at <https://fuwn.net>, with the root capsule set as [gemini://fuwn.net](gemini://fuwn.net).
 
-You can try proxying any external capsule through the `/proxy/` route: <https://fuwn.me/proxy/geminiprotocol.net/>.
+You can try proxying any external capsule through the `/proxy/` route: <https://fuwn.net/proxy/geminiprotocol.net/>.
 
 September respects `webproxy` and wildcard exclusions in destination capsules'
 [`robots.txt` policies](gemini://geminiprotocol.net/docs/companion/robots.gmi).
@@ -27,13 +27,13 @@ proxy exclusions.
 ```shell
 # September with a custom root, listening on port 8080
 docker run -d \
-  -e ROOT="gemini://fuwn.me" \
+  -e ROOT="gemini://fuwn.net" \
   -p 8080:80 \
   fuwn/september:latest
 
 # September with a custom root, port, and external stylesheet, listening on port 80
 docker run -d \
-  -e ROOT="gemini://fuwn.me" \
+  -e ROOT="gemini://fuwn.net" \
   -e PORT="8080" \
   -e CSS_EXTERNAL="https://example.com/style.css" \
   -p 80:8080 \
@@ -57,7 +57,7 @@ docker-compose up -d
 While generally discouraged, you can run the September executable by itself and configure it through environment variables.
 
 ```shell
-ROOT="gemini://fuwn.me" PORT="8080" CSS_EXTERNAL="https://example.com/style.css" ./september
+ROOT="gemini://fuwn.net" PORT="8080" CSS_EXTERNAL="https://example.com/style.css" ./september
 ```
 
 If available, September will use the relative directory's `.env` file for populating its configuration. Here is an example `.env` file with a few values added.
@@ -65,7 +65,7 @@ If available, September will use the relative directory's `.env` file for popula
 ```dotenv
 # .env
 
-ROOT=gemini://fuwn.me
+ROOT=gemini://fuwn.net
 PORT=8080
 CSS_EXTERNAL=https://example.com/style.css
 HEAD=<script>/* This will appear in the head of the HTML document. */</script>
