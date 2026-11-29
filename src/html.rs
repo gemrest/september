@@ -3,7 +3,10 @@ use {
     environment::ENVIRONMENT,
     route::{Route, matches_pattern},
   },
-  germ::{ast::Node, convert::html::Renderer},
+  germ::{
+    ast::{HeadingLevel, Node},
+    convert::html::Renderer,
+  },
   std::fmt::Write,
   url::Url,
 };
@@ -269,7 +272,7 @@ impl Renderer for ProxyRenderer<'_> {
           self.condense_links_under_heading = false;
         }
 
-        if self.title.is_empty() && *level == 1 {
+        if self.title.is_empty() && *level == HeadingLevel::One {
           self.title = render_text(text).trim().to_string();
         }
 

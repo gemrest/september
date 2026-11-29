@@ -20,7 +20,7 @@ codegen-units = 1
 opt-level = 3
 
 [dependencies]
-germ = { version = "0.5.2", default-features = false, features = ["ast", "convert", "meta", "request"] }
+germ = { version = "0.7.1", default-features = false, features = ["ast", "convert", "meta", "request"] }
 anyhow = "1"
 actix-web = "4.11.0"
 tokio = { version = "1", features = ["net", "io-util", "time"] }

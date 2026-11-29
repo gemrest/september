@@ -152,9 +152,9 @@ fn input_page(
   language: &str,
   form_action: &str,
 ) -> String {
-  let prompt = html_escape(&fetched.response.meta());
+  let prompt = html_escape(fetched.response.meta());
   let mut page = page_start(route, fetched, language, &prompt);
-  let input_field = if *fetched.response.status() == Status::SensitiveInput {
+  let input_field = if fetched.response.status() == Status::SensitiveInput {
     "<input name=\"input\" type=\"password\" autofocus>"
   } else {
     "<textarea name=\"input\" rows=\"8\" autofocus></textarea>"
@@ -178,7 +178,7 @@ fn proxy_information(
   fetched: &Fetched,
   conversion_duration: Duration,
 ) -> String {
-  let status = *fetched.response.status();
+  let status = fetched.response.status();
 
   format!(
     "<details>\n<summary>Proxy Information</summary>
@@ -195,7 +195,7 @@ fn proxy_information(
     original_url,
     status,
     i32::from(status),
-    html_escape(&fetched.response.meta()),
+    html_escape(fetched.response.meta()),
     fetched.request_duration.as_nanos() as f64 / 1_000_000.0,
     conversion_duration.as_nanos() as f64 / 1_000_000.0,
     format_args!("/tree/{}", env!("GIT_SHA")),
@@ -273,7 +273,7 @@ async fn default_inner(
     .map_err(actix_web::error::ErrorBadRequest)?;
   let fetched = proxy::fetch(&url).await?;
   let response = &fetched.response;
-  let status = *response.status();
+  let status = response.status();
   let http_status = http_status(status);
   let meta = germ::meta::Meta::from_string(response.meta());
   let charset =
@@ -286,7 +286,7 @@ async fn default_inner(
     if let Some(content_bytes) = response.content_bytes() {
       return Ok(
         sandboxed_upstream_response(http_status)
-          .content_type(response.meta().as_ref())
+          .content_type(response.meta())
           .body(content_bytes.to_vec()),
       );
     }
@@ -357,7 +357,7 @@ async fn default_inner(
   if status == Status::Success {
     page.push_str(&body);
   } else {
-    let _ = write!(&mut page, "<p>{}</p>", html_escape(&response.meta()));
+    let _ = write!(&mut page, "<p>{}</p>", html_escape(response.meta()));
   }
 
   page.push_str(&proxy_information(&url, &fetched, conversion_duration));

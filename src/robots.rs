@@ -97,8 +97,8 @@ async fn fetch_policy(url: &Url) -> Option<Vec<String>> {
   for _ in 0..=gemini::REDIRECT_LIMIT {
     let response = gemini::request(&robots_url).await.ok()?;
 
-    if gemini::is_redirect(*response.status()) {
-      robots_url = robots_url.join(&response.meta()).ok()?;
+    if gemini::is_redirect(response.status()) {
+      robots_url = robots_url.join(response.meta()).ok()?;
 
       continue;
     }
@@ -106,8 +106,8 @@ async fn fetch_policy(url: &Url) -> Option<Vec<String>> {
     let content = response.content();
 
     return policy_from_response(
-      *response.status(),
-      &response.meta(),
+      response.status(),
+      response.meta(),
       content.as_deref(),
     );
   }

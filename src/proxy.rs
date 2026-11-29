@@ -58,7 +58,7 @@ pub async fn fetch(url: &Url) -> Result<Fetched, FetchError> {
 
     request_duration += request_started_at.elapsed();
 
-    if !gemini::is_redirect(*response.status()) {
+    if !gemini::is_redirect(response.status()) {
       return Ok(Fetched {
         response,
         url,
@@ -67,9 +67,9 @@ pub async fn fetch(url: &Url) -> Result<Fetched, FetchError> {
       });
     }
 
-    first_redirect_status.get_or_insert_with(|| *response.status());
+    first_redirect_status.get_or_insert_with(|| response.status());
 
-    url = url.join(&response.meta()).map_err(|error| {
+    url = url.join(response.meta()).map_err(|error| {
       FetchError::Upstream(anyhow::anyhow!("invalid redirect target: {error}"))
     })?;
   }

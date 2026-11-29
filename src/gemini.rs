@@ -1,5 +1,7 @@
 use {
-  germ::request::{CertificateStore, RequestOptions, Response, Status},
+  germ::request::{
+    CertificateStore, CertificateStoreError, RequestOptions, Response, Status,
+  },
   std::{
     collections::HashMap,
     sync::{LazyLock, Mutex},
@@ -32,7 +34,7 @@ impl CertificateStore for SessionCertificates {
     &mut self,
     hostname: &str,
     port: u16,
-  ) -> anyhow::Result<Option<Vec<u8>>> {
+  ) -> Result<Option<Vec<u8>>, CertificateStoreError> {
     let key = (hostname.to_string(), port);
     let certificate = CERTIFICATES
       .lock()
@@ -50,27 +52,32 @@ impl CertificateStore for SessionCertificates {
     hostname: &str,
     port: u16,
     certificate: &[u8],
-  ) -> anyhow::Result<()> {
+  ) -> Result<(), CertificateStoreError> {
     let key = (hostname.to_string(), port);
     let Some((loaded_key, previous)) = &self.last_loaded else {
-      anyhow::bail!("Gemini certificate was not loaded before saving");
+      return Err("Gemini certificate was not loaded before saving".into());
     };
 
-    anyhow::ensure!(loaded_key == &key, "Gemini certificate host changed");
+    if loaded_key != &key {
+      return Err("Gemini certificate host changed".into());
+    }
 
     let mut certificates =
       CERTIFICATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let current = certificates.get(&key);
 
-    anyhow::ensure!(
-      current == previous.as_ref()
-        || current.map(Vec::as_slice) == Some(certificate),
-      "Gemini certificate changed while checking {hostname}:{port}"
-    );
-    anyhow::ensure!(
-      current.is_some() || certificates.len() < MAXIMUM_CACHED_CERTIFICATES,
-      "Gemini certificate cache is full"
-    );
+    if current != previous.as_ref()
+      && current.map(Vec::as_slice) != Some(certificate)
+    {
+      return Err(
+        format!("Gemini certificate changed while checking {hostname}:{port}")
+          .into(),
+      );
+    }
+
+    if current.is_none() && certificates.len() >= MAXIMUM_CACHED_CERTIFICATES {
+      return Err("Gemini certificate cache is full".into());
+    }
 
     certificates.insert(key, certificate.to_vec());
     drop(certificates);
@@ -84,12 +91,14 @@ pub async fn request(url: &Url) -> anyhow::Result<Response> {
 
   let mut certificates = SessionCertificates::default();
 
-  germ::request::non_blocking::request_with_tofu(
-    url,
-    &mut certificates,
-    &REQUEST_OPTIONS,
+  Ok(
+    germ::request::non_blocking::request_with_tofu(
+      url,
+      &mut certificates,
+      &REQUEST_OPTIONS,
+    )
+    .await?,
   )
-  .await
 }
 
 pub const fn is_redirect(status: Status) -> bool {
