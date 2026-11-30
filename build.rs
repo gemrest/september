@@ -13,12 +13,16 @@ fn main() {
   let head_path = git(&["rev-parse", "--git-path", "HEAD"]);
   let branch_path = git(&["symbolic-ref", "--quiet", "HEAD"])
     .and_then(|branch| git(&["rev-parse", "--git-path", &branch]));
-  let sha =
-    git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "UNKNOWN".to_string());
+  let sha = std::env::var("GIT_SHA")
+    .ok()
+    .filter(|sha| !sha.is_empty())
+    .or_else(|| git(&["rev-parse", "HEAD"]))
+    .unwrap_or_else(|| "UNKNOWN".to_string());
 
   for path in head_path.iter().chain(&branch_path) {
     println!("cargo:rerun-if-changed={path}");
   }
 
+  println!("cargo:rerun-if-env-changed=GIT_SHA");
   println!("cargo:rustc-env=GIT_SHA={sha}");
 }
