@@ -2,33 +2,44 @@
 
 ARG RUSTC_VERSION=stable
 
-FROM clux/muslrust:${RUSTC_VERSION} AS build
-
-WORKDIR /source
-
-RUN cargo new september
+FROM clux/muslrust:${RUSTC_VERSION} AS toolchain
 
 WORKDIR /source/september
 
+FROM toolchain AS unversioned-manifests
+
 COPY Cargo.toml Cargo.lock ./
 
-RUN --mount=type=cache,target=/root/.cargo/registry \
-  --mount=type=cache,target=/root/.cargo/git \
-  cargo build --release
+RUN sed -i '0,/^version = .*/s//version = "0.0.0"/' Cargo.toml \
+  && sed -i '/^name = "september"$/{n;s/^version = .*/version = "0.0.0"/}' Cargo.lock
+
+FROM toolchain AS git-sha
 
 COPY .git ./.git
-COPY src ./src
-COPY build.rs ./build.rs
-COPY default.css .
 
-RUN --mount=type=cache,target=/root/.cargo/registry \
-  --mount=type=cache,target=/root/.cargo/git \
-  cargo build --release --bin september
-RUN set -eux; \
-  bin_path="$(find /source/september/target -type f -path '*/release/september' | head -n 1)"; \
-  test -n "${bin_path}"; \
-  strip -s "${bin_path}"; \
-  cp "${bin_path}" /source/september/september
+RUN git rev-parse HEAD > /git-sha || echo UNKNOWN > /git-sha
+
+FROM toolchain AS build
+
+COPY --from=unversioned-manifests /source/september/ ./
+
+RUN mkdir src && echo 'fn main() {}' > src/main.rs
+
+# Cargo's package lock lives outside the mounted registry, so BuildKit must
+# serialise access; a registry per platform keeps multi-arch builds parallel.
+ARG TARGETARCH
+
+RUN --mount=type=cache,id=cargo-registry-${TARGETARCH},target=/opt/cargo/registry,sharing=locked \
+  cargo build --release --locked
+
+COPY Cargo.toml Cargo.lock build.rs default.css ./
+COPY src ./src
+
+RUN --mount=type=bind,from=git-sha,source=/git-sha,target=/git-sha \
+  --mount=type=cache,id=cargo-registry-${TARGETARCH},target=/opt/cargo/registry,sharing=locked \
+  GIT_SHA="$(cat /git-sha)" cargo build --release --locked --bin september \
+  && strip -s "target/${CARGO_BUILD_TARGET}/release/september" \
+  && cp "target/${CARGO_BUILD_TARGET}/release/september" ./september
 
 FROM scratch AS runtime
 
