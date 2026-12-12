@@ -7,12 +7,11 @@ authors = ["Fuwn <contact@fuwn.net>"]
 edition = "2021"
 description = "A simple and efficient Gemini-to-HTTP proxy."
 readme = "README.md"
-homepage = "https://github.com/gemrest/september"
 repository = "https://github.com/gemrest/september"
 license = "GPL-3.0-only"
 keywords = ["rust", "gemini", "proxy"]
 categories = ["web-programming", "web-programming::http-server"]
-rust-version = "1.83.0"
+rust-version = "1.89"
 
 [profile.release]
 lto = "fat"
@@ -22,7 +21,9 @@ opt-level = 3
 [dependencies]
 germ = { version = "0.7.1", default-features = false, features = ["ast", "convert", "meta", "request"] }
 anyhow = "1"
-actix-web = "4.20.0"
+actix-web = { version = "4.20.0", default-features = false, features = [
+  "macros", "http2", "unicode", "compress-brotli", "compress-gzip", "compress-zstd",
+] }
 tokio = { version = "1", features = ["net", "io-util", "time"] }
 pretty_env_logger = "0.6.0"
 log = "0.4.35"
