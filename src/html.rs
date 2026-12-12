@@ -133,6 +133,7 @@ struct ProxyRenderer<'a> {
   title:          String,
   links_open:     bool,
   condense_links: bool,
+  blank_line:     &'static str,
   link_failed:    bool,
 }
 
@@ -210,6 +211,15 @@ impl Renderer for ProxyRenderer<'_> {
       self.close_links(html);
     }
 
+    if !self.blank_line.is_empty()
+      && (matches!(node, Node::Whitespace)
+        || matches!(node, Node::Text(text) if text.trim().is_empty()))
+    {
+      html.push_str(self.blank_line);
+
+      return true;
+    }
+
     match node {
       Node::Link { to, text } => {
         self.link_failed =
@@ -242,10 +252,12 @@ pub fn from_gemini(
   content: &str,
   url: &Url,
   route: Route,
+  preserve_blank_lines: bool,
 ) -> Option<(String, String)> {
   let mut renderer = ProxyRenderer {
     url,
     route,
+    blank_line: if preserve_blank_lines { "<br>" } else { "" },
     title: String::new(),
     links_open: false,
     condense_links: condense_path(url),
@@ -317,7 +329,7 @@ mod tests {
     for prefix in ["https://", "gemini://", "/proxy/", "//"] {
       let content =
         format!("=> {prefix}example.org:abc/ Broken\n=> /next Next");
-      let (_, html) = from_gemini(&content, &url, Route::Root).unwrap();
+      let (_, html) = from_gemini(&content, &url, Route::Root, true).unwrap();
 
       assert!(html.contains("Broken</a>"));
       assert!(html.ends_with("Next</a></p>"));
@@ -331,6 +343,7 @@ mod tests {
       "# *Title*\nText **bold**\n* One\n* Two\n> Quote\n```alt\n<&>\"'\n\n```",
       &url,
       Route::Root,
+      true,
     )
     .unwrap();
 
@@ -346,18 +359,21 @@ mod tests {
   }
 
   #[test]
-  fn closes_link_groups_at_whitespace_and_headings() {
+  fn preserves_blank_lines_between_headings_text_and_link_groups() {
     let url = Url::parse("gemini://example.org/current").unwrap();
-    let (_, html) = from_gemini(
-      "=> /one One\n\n=> /two Two\n# Heading\n=> /three Three",
-      &url,
-      Route::Root,
-    )
-    .unwrap();
+    let content =
+      "=> /one One\n\n=> /two Two\n# Heading\n\nText\n  \n\t\n=> /three Three";
+    let (_, html) = from_gemini(content, &url, Route::Root, true).unwrap();
+    let (_, unstyled) = from_gemini(content, &url, Route::Root, false).unwrap();
 
-    assert!(html.contains("One</a></p><p>"));
-    assert!(html.contains("Two</a></p><h1>Heading\n</h1><p>"));
+    assert!(html.contains("One</a></p><br><p>"));
+    assert!(
+      html
+        .contains("Two</a></p><h1>Heading\n</h1><br><p>Text\n</p><br><br><p>")
+    );
     assert!(html.ends_with("Three</a></p>"));
+    assert!(unstyled.contains("Text\n</p><p></p><p></p><p>"));
+    assert!(!unstyled.contains("<br>"));
   }
 
   #[test]
@@ -365,8 +381,13 @@ mod tests {
     let url = Url::parse("gemini://example.org/current").unwrap();
 
     assert!(
-      from_gemini("Text\n=> //[invalid Broken\n# Heading", &url, Route::Root,)
-        .is_none()
+      from_gemini(
+        "Text\n=> //[invalid Broken\n# Heading",
+        &url,
+        Route::Root,
+        true
+      )
+      .is_none()
     );
   }
 
@@ -377,7 +398,7 @@ mod tests {
                    onerror=alert(1)>\n* 1. <img src=x onerror=alert(1)>\n> 1. \
                    <img src=x onerror=alert(1)>\n";
     let url = Url::parse("gemini://example.org/current").unwrap();
-    let (title, html) = from_gemini(gemtext, &url, Route::Root).unwrap();
+    let (title, html) = from_gemini(gemtext, &url, Route::Root, true).unwrap();
 
     assert!(!title.contains("<img"));
     assert!(!html.contains("<img"));

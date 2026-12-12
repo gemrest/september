@@ -1,253 +1,8 @@
 :root {
-  --bg: var(--base00);
-  --off-bg: var(--base01);
-  --inner-bg: var(--base02);
-  --fg: var(--base04);
-  --off-fg: var(--base04);
-  --muted: var(--base03);
-  --link: var(--primary);
-  --hover: var(--base0E);
-  --highlight: var(--primary);
-  --logo: var(--primary);
-  --font-monospace: "Fira Mono", monospace;
-  --font-size: auto;
-}
-
-@media (max-width: 600px) {
-  :root {
-    --font-size: 13.5px;
-  }
-}
-
-body {
-  background-color: var(--bg);
-  color: var(--fg);
-  font-family: var(--font-monospace);
-  font-size: var(--font-size);
-  line-height: math(1rem / var(--font-size));
-}
-
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-  font-size: var(--font-size);
-  margin: 1.5rem 0 0 0;
-  font-weight: 600;
-}
-
-h1 + h2,
-h1 + h3,
-h1 + h4,
-h1 + h5,
-h1 + h6,
-h2 + h3,
-h2 + h4,
-h2 + h5,
-h2 + h6,
-h3 + h4,
-h3 + h5,
-h3 + h6,
-h4 + h5,
-h4 + h6,
-h5 + h6 {
-  margin: 0;
-}
-
-h1:before {
-  content: "# ";
-}
-
-h2:before {
-  content: "## ";
-}
-
-h3:before {
-  content: "### ";
-}
-
-h4:before {
-  content: "#### ";
-}
-
-h5:before {
-  content: "##### ";
-}
-
-h6:before {
-  content: "###### ";
-}
-
-h1:before,
-h2:before,
-h3:before,
-h4:before,
-h5:before,
-h6:before {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-h1:first-child {
-  margin-top: 0;
-}
-
-p {
-  margin: 0 0 1.5rem 0;
-}
-
-a:link,
-a:visited {
-  color: var(--link);
-  text-decoration: none;
-}
-
-a:hover,
-a:active,
-a.active {
-  background-color: var(--link);
-  color: var(--bg);
-}
-
-ul {
-  margin: 0 0 1.5rem 0;
-  padding-left: 1.25rem;
-}
-
-ol {
-  margin: 0 0 1.5rem 0;
-  padding-left: 1.75rem;
-}
-
-ul ul,
-ul ol,
-ol ul,
-ol ol {
-  margin: 0;
-}
-
-ul li::marker {
-  content: "∗\00A0";
-  color: var(--muted);
-}
-
-ol li::marker {
-  color: var(--muted);
-}
-
-dt {
-  margin: 0;
-  font-weight: bold;
-}
-
-dd {
-  margin: 0 0 0 1.5rem;
-  font-style: italic;
-}
-
-dd + dt {
-  margin-top: 1.5rem;
-}
-
-dl {
-  margin: 0 0 1.5rem 0;
-}
-
-blockquote {
-  position: relative;
-  margin: 0 0 1.5rem 1.5rem;
-}
-
-blockquote::before {
-  position: absolute;
-  left: -1.5rem;
-  content: ">";
-  color: var(--muted);
-}
-
-pre,
-code,
-kbd,
-samp {
-  background: var(--inner-bg) !important;
-  font-family: var(--font-monospace);
-  color: var(--off-fg);
-}
-
-pre {
-  overflow-x: auto;
-  padding: 1.5rem;
-  margin: 0 0 1.5rem 0;
-}
-
-b,
-strong {
-  font-weight: 600;
-}
-
-::selection,
-mark {
-  background-color: var(--highlight);
-  color: var(--bg);
-}
-
-hr {
-  border: 0;
-  margin-bottom: 1.5rem;
-}
-
-hr:after {
-  content: "---";
-  color: var(--muted);
-}
-
-sup,
-sub {
-  vertical-align: baseline;
-  position: relative;
-  top: -0.25rem;
-  font-size: unset;
-}
-
-sub {
-  top: 0.25rem;
-}
-
-table {
-  border-spacing: 0;
-  margin: 0 0 1.5rem 0;
-  overflow-wrap: anywhere;
-}
-
-th,
-td {
-  padding: 0 0.75rem;
-  vertical-align: top;
-}
-
-th:first-child,
-td:first-child {
-  padding-left: 0;
-}
-
-th {
-  text-align: inherit;
-}
-
-img {
-  max-width: 100%;
-  height: auto;
-}
-
-:root {
   --base00: #f8f8f8;
-  --base001: #ffffff;
-  --base0011: #ffffff80;
   --base01: #e8e8e8;
   --base02: #d8d8d8;
-  --base03: #b8b8b8;
+  --base03: #696969;
   --base04: #585858;
   --base05: #383838;
   --base06: #282828;
@@ -257,19 +12,23 @@ img {
   --base0A: #f7ca88;
   --base0B: #a1b56c;
   --base0C: #86c1b9;
-  --base0D: #7cafc2;
+  --base0D: #24677d;
   --base0E: #ba8baf;
   --base0F: #a16946;
+  --primary: var(--base0D);
+  --bg: var(--base00);
+  --fg: var(--base04);
+  --muted: var(--base03);
+  --font-monospace: "Fira Mono", ui-monospace, monospace;
+  color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --base00: #080808;
-    --base001: #0c0c0c;
-    --base0011: #0c0c0c80;
     --base01: #181818;
     --base02: #282828;
-    --base03: #484848;
+    --base03: #858585;
     --base04: #a8a8a8;
     --base05: #c8c8c8;
     --base06: #d8d8d8;
@@ -285,12 +44,122 @@ img {
   }
 }
 
-.gemini-fragment {
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  -khtml-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
-  user-select: none;
+body {
+  max-width: 80ch;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 3rem) 1.25rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: clamp(0.875rem, 2.5vw, 1rem)/1.25 var(--font-monospace);
+  overflow-wrap: anywhere;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-size: inherit;
+  font-weight: 600;
+  margin: 0;
+}
+
+main > * { margin-block: 0; }
+details { margin-top: 1lh; }
+
+h1::before { content: "# "; }
+h2::before { content: "## "; }
+h3::before { content: "### "; }
+h4::before { content: "#### "; }
+h5::before { content: "##### "; }
+h6::before { content: "###### "; }
+hr::before { content: "---"; }
+
+::before, li::marker, .gemini-fragment {
   color: var(--muted);
+  font-weight: 400;
+}
+
+p:has(> .gemini-fragment) {
+  padding-inline-start: 3ch;
+
+  & > .gemini-fragment:first-child,
+  & > br + .gemini-fragment { margin-inline-start: -3ch; }
+}
+
+.gemini-fragment {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+ul, ol { padding-left: 2rem; }
+:is(ul, ol) :is(ul, ol) { margin: 0; }
+ul li::marker { content: "∗\00a0"; }
+dt, b, strong { font-weight: 600; }
+dd { margin-left: 1.5rem; }
+dd + dt { margin-top: 1rem; }
+hr { border: 0; }
+
+blockquote {
+  position: relative;
+  min-block-size: 1lh;
+  margin-inline: 1.5rem 0;
+}
+
+blockquote::before {
+  position: absolute;
+  left: -1.5rem;
+  content: ">";
+}
+
+a {
+  color: var(--primary);
+  text-underline-offset: 0.2em;
+}
+
+.gemini-fragment + a { text-decoration: none; }
+
+a:hover, a:focus-visible, a:active, a.active, mark {
+  background: var(--primary);
+  color: var(--bg);
+}
+
+::selection {
+  background: var(--primary);
+  color: var(--bg);
+}
+
+pre, code, kbd, samp {
+  background: var(--base02);
+  font-family: inherit;
+}
+
+pre {
+  overflow-x: auto;
+  padding-inline: 1ch;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+summary, button { cursor: pointer; }
+summary { color: var(--muted); }
+
+input, textarea, button {
+  font: inherit;
+  color: inherit;
+  background: var(--base01);
+  border: 1px solid var(--muted);
+  padding: 0.35rem 0.75rem;
+}
+
+textarea, input[type="password"] {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+button {
+  color: var(--bg);
+  background: var(--primary);
+  border-color: var(--primary);
 }

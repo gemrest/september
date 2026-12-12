@@ -4,6 +4,4 @@ services:
       - "8080:80"
     environment:
       - "ROOT=gemini://fuwn.net"
-      - "CSS_EXTERNAL=https://example.com/style.css"
-      - "PROXY_BY_DEFAULT=true"
     image: "fuwn/september:latest"

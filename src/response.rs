@@ -80,15 +80,12 @@ fn document_head(language: &str, title: &str, include_css: bool) -> String {
         );
       }
     } else {
-      let _ = write!(
-        &mut head,
-        r#"<link rel="stylesheet" href="https://latex.vercel.app/style.css"><style>{CSS}</style>"#
-      );
-      let _ = write!(
-        &mut head,
-        "<style>:root {{ --primary: {} }}</style>",
-        ENVIRONMENT.primary_color.as_deref().unwrap_or("var(--base0D)")
-      );
+      let _ = write!(&mut head, "<style>{CSS}</style>");
+
+      if let Some(color) = &ENVIRONMENT.primary_color {
+        let _ =
+          write!(&mut head, "<style>:root {{ --primary: {color} }}</style>");
+      }
     }
 
     if ENVIRONMENT.mathjax {
@@ -332,9 +329,11 @@ pub async fn respond(
   builder.content_type("text/html; charset=utf-8");
 
   let content = response.content().unwrap_or_default();
+  let use_default_css =
+    route != Route::NoCss && ENVIRONMENT.css_external.is_none();
   let conversion_started_at = Instant::now();
   let Some((title, body)) =
-    crate::html::from_gemini(&content, &fetched.url, route)
+    crate::html::from_gemini(&content, &fetched.url, route, use_default_css)
   else {
     return Err(ErrorBadGateway("could not convert Gemini content to HTML"));
   };
@@ -346,7 +345,9 @@ pub async fn respond(
 
   let mut page = page_start(route, &fetched, language, &title);
 
-  if successful {
+  if successful && use_default_css {
+    let _ = write!(&mut page, "<main>{body}</main>");
+  } else if successful {
     page.push_str(&body);
   } else {
     let _ = write!(&mut page, "<p>{}</p>", html_escape(response.meta()));
