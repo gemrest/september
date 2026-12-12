@@ -192,8 +192,8 @@ fn proxy_information(
     html_escape(fetched.response.meta()),
     fetched.request_duration.as_secs_f64() * 1000.0,
     conversion_duration.as_secs_f64() * 1000.0,
-    env!("GIT_SHA"),
-    env!("GIT_SHA").get(0..5).unwrap_or("UNKNOWN"),
+    env!("SOURCE_REVISION"),
+    env!("SOURCE_LABEL"),
   )
 }
 
