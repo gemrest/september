@@ -36,11 +36,11 @@ impl Environment {
       mathjax:                    flag("MATHJAX", false),
       head:                       variable("HEAD"),
       header:                     variable("HEADER"),
-      plain_text_route:           list("PLAIN_TEXT_ROUTE"),
-      condense_links:             list("CONDENSE_LINKS"),
-      condense_links_at_headings: list("CONDENSE_LINKS_AT_HEADINGS"),
+      plain_text_route:           list("PLAIN_TEXT_ROUTE", "/robots.txt"),
+      condense_links:             list("CONDENSE_LINKS", ""),
+      condense_links_at_headings: list("CONDENSE_LINKS_AT_HEADINGS", ""),
       proxy_by_default:           flag("PROXY_BY_DEFAULT", true),
-      keep_gemini:                list("KEEP_GEMINI"),
+      keep_gemini:                list("KEEP_GEMINI", ""),
       embed_images:               variable("EMBED_IMAGES")
         .filter(|mode| !mode.is_empty()),
       http09:                     flag("HTTP09", false),
@@ -55,10 +55,14 @@ fn flag(name: &str, default: bool) -> bool {
   variable(name).map_or(default, |value| value.eq_ignore_ascii_case("true"))
 }
 
-fn list(name: &str) -> Vec<String> {
+fn list(name: &str, default: &str) -> Vec<String> {
   variable(name)
-    .map(|values| values.split(',').map(String::from).collect())
-    .unwrap_or_default()
+    .as_deref()
+    .unwrap_or(default)
+    .split(',')
+    .filter(|value| !value.is_empty())
+    .map(String::from)
+    .collect()
 }
 
 fn port(name: &str, default: u16) -> u16 {
