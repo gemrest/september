@@ -1,86 +1,51 @@
 # September
 
-[![github.com](https://github.com/gemrest/september/actions/workflows/check.yaml/badge.svg?branch=main)](https://github.com/gemrest/september/actions/workflows/check.yaml)
+[![Check](https://github.com/gemrest/september/actions/workflows/check.yaml/badge.svg?branch=main)](https://github.com/gemrest/september/actions/workflows/check.yaml)
 
-September is a simple and efficient Gemini-to-HTTP proxy written in [Rust](https://www.rust-lang.org/).
+September is a Gemini-to-HTTP proxy written in Rust. It converts Gemtext to
+HTML and renders Gemini prompts as forms that work without JavaScript.
 
-Gemini requests have a 30-second deadline and a 32 MiB response limit. September accepts self-signed capsule certificates and remembers up to 4,096 host and port pairs while running. A certificate change is rejected until the previous certificate expires. The remembered certificates reset when September restarts.
+## Quick Start
 
-September remains simple, but packs more features than you could imagine, all configurable via environment variables.
-
-## Usage
-
-A production deployment of September can be found at <https://fuwn.net>, with the root capsule set as [gemini://fuwn.net](gemini://fuwn.net).
-
-You can try proxying any external capsule through the `/proxy/` route: <https://fuwn.net/proxy/geminiprotocol.net/>.
-
-September respects `webproxy` and wildcard exclusions in destination capsules'
-[`robots.txt` policies](gemini://geminiprotocol.net/docs/companion/robots.gmi).
-If a policy cannot be checked, September temporarily declines proxy requests
-until the check succeeds. A capsule that reports its policy as not found has no
-proxy exclusions.
-
-### Docker
-
-`docker run` allows you to pass environment variables via the `-e` flag.
-
-```shell
-# September with a custom root, listening on port 8080
-docker run -d \
-  -e ROOT="gemini://fuwn.net" \
-  -p 8080:80 \
-  fuwn/september:latest
-
-# September with a custom root, port, and external stylesheet, listening on port 80
-docker run -d \
-  -e ROOT="gemini://fuwn.net" \
-  -e PORT="8080" \
-  -e CSS_EXTERNAL="https://example.com/style.css" \
-  -p 80:8080 \
-  fuwn/september:latest
+```sh
+docker run --rm -p 8080:80 -e ROOT=gemini://fuwn.net fuwn/september:latest
 ```
 
-You may start to find this way of passing configuration cumbersome for many options, so a Docker management tool like [Portainer](https://www.portainer.io/) or a Docker Compose file might come in handy.
+Open [http://localhost:8080/](http://localhost:8080/) to view `gemini://fuwn.net`.
+Change `ROOT` to serve a different capsule.
 
-### Docker Compose
+From the repository root, run `docker compose up -d` to use the published
+image or `PORT=8080 cargo run --locked` to build and run from source.
 
-Docker Compose is a file-configurable Docker utility to make deploying exact container configuration and configuration sets simple. This repository provides a sample Docker Compose file, [`./docker-compose.yaml`](./docker-compose.yaml), with some examples configuration values that you can modify to your liking.
+See [Configuration](./Configuration.md) for environment variables and defaults.
 
-After editing the file, you can bring up the composition using `docker-compose` command.
+## Routes
 
-```shell
-docker-compose up -d
-```
+September appends the request path to `ROOT` unless a route specifies another
+destination. Setting `ROOT` does not restrict which capsules clients can access.
 
-### Executable
+| HTTP path | Response |
+| --- | --- |
+| `/` | HTML for the capsule at `ROOT`. |
+| `/robots.txt` | The capsule's `robots.txt` as plain text by default. |
+| `/proxy/geminiprotocol.net/` | HTML for `gemini://geminiprotocol.net/`. `/x/` is an alias for `/proxy/`. |
+| `/nocss/geminiprotocol.net/` | HTML body without the stylesheet. Input prompts still use forms. |
+| `/raw/geminiprotocol.net/` | Original response bytes or a plain text input prompt. |
 
-While generally discouraged, you can run the September executable by itself and configure it through environment variables.
+## Proxy Behaviour
 
-```shell
-ROOT="gemini://fuwn.net" PORT="8080" CSS_EXTERNAL="https://example.com/style.css" ./september
-```
+September checks the capsule's [robots.txt](gemini://geminiprotocol.net/docs/companion/robots.gmi)
+before fetching a page and at each redirect. A missing file allows access.
+A matching `Disallow` rule for `webproxy` or `*` returns HTTP 403. If the
+check fails, September returns HTTP 503 and caches the failure for one minute.
 
-If available, September will use the relative directory's `.env` file for populating its configuration. Here is an example `.env` file with a few values added.
+Each Gemini request has a 30-second timeout and a 32 MiB response limit.
+The full fetch, including policy checks and up to five redirects, has a
+90-second timeout.
 
-```dotenv
-# .env
-
-ROOT=gemini://fuwn.net
-PORT=8080
-CSS_EXTERNAL=https://example.com/style.css
-HEAD=<script>/* This will appear in the head of the HTML document. */</script>
-```
-
-## Configuration
-
-All configuration options with examples can be found in the [Configuration.md](./Configuration.md) file. Regardless of deployment method, these options remain present in each case.
-
-## Styling
-
-Want to give your website a shiny new look? Try using one of these sources to find a stylish and **minimal** (!!) CSS theme/ framework!
-
-- [dohliam/dropin-minimal-css](https://github.com/dohliam/dropin-minimal-css): Drop-in switcher for previewing minimal CSS frameworks
-- [dbohdan/classless-css](https://github.com/dbohdan/classless-css): A list of classless CSS themes/frameworks with screenshots
+September accepts self-signed certificates. It stores the first certificate
+for each host and port pair in memory and rejects changes until it expires.
+The cache holds up to 4,096 pairs. Restarting September clears it.
 
 ## Origins
 

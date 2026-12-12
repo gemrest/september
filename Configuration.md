@@ -1,210 +1,66 @@
 # Configuration
 
-The configuration for September is managed entirely through environment variables.
+September reads environment variables at startup. Set them under `environment`
+in [docker-compose.yaml](./docker-compose.yaml) or pass them to the executable.
 
-## `PORT`
-
-Bind September to a custom port.
-
-Generally, you shouldn't touch this option if you are deploying using Docker.
-
-If no `PORT` is provided or the `PORT` could not be parsed appropriately as an
-unsigned 16-bit integer, `PORT` will default to `80`.
-
-```dotenv
-PORT=1337
-```
-
-## `ROOT`
-
-Root Gemini capsule to proxy when not visiting a "/proxy" route
-
-If no `ROOT` is provided, `ROOT` will default to `"gemini://fuwn.net"`.
+The executable also reads `.env`. Process variables take precedence.
+Quote values containing spaces or `#`.
 
 ```dotenv
 ROOT=gemini://fuwn.net
+PORT=8080
+PRIMARY_COLOR="#24677d"
+PLAIN_TEXT_ROUTE=/robots.txt,*.xml
+CONDENSE_LINKS_AT_HEADINGS="## Quick Links"
 ```
 
-## `CSS_EXTERNAL`
+## Server
 
-A comma-separated list of external CSS files to apply to the HTML response
+| Variable | Default | Description |
+| --- | --- | --- |
+| `ROOT` | `gemini://fuwn.net` | Base Gemini URL for [requests without a proxy prefix](./README.md#routes). |
+| `PORT` | `80` | HTTP listening port. Docker's `-p 8080:80` maps host port 8080 to container port 80. |
+| `HTTP09` | `false` | Enable a separate HTTP/0.9 listener that returns raw bytes without headers or forms. |
+| `HTTP09_PORT` | `90` | HTTP/0.9 listening port. |
+| `RUST_LOG` | `actix_web=info` | Log filter. |
 
-If no `CSS_EXTERNAL` value is provided, a default stylesheet of
-[LaTeX.css](https://latex.vercel.app/) and the styles within
-[`default.css`](./default.css) will be applied.
+With `HTTP09=true`, test the listener on its default port with
+`printf 'GET /\r\n' | nc localhost 90`.
+
+## Routes and Links
+
+Separate list entries with commas. Spaces after commas become part of the next entry.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PLAIN_TEXT_ROUTE` | `/robots.txt` | HTTP paths to serve as plain text. `*` matches any text. A custom list replaces the default. An empty value disables plain text routes. |
+| `PROXY_BY_DEFAULT` | `true` | Rewrite Gemini links as HTTP paths. Set to `false` to preserve all `gemini://` links. |
+| `KEEP_GEMINI` | Unset | Gemini URL patterns to exclude from link rewriting. |
+| `CONDENSE_LINKS` | Unset | Capsule paths where adjacent links share a line. Use `/,/about` for two paths or `*` for all paths. |
+| `CONDENSE_LINKS_AT_HEADINGS` | Unset | Exact Gemtext headings under which adjacent links share a line. Each match applies until the next heading. |
+| `EMBED_IMAGES` | Unset | Unset or empty keeps the link. `1` displays the link and image. Any other non-empty value displays only the image. |
+
+### Link Exceptions
+
+`KEEP_GEMINI` matches the full Gemini URL. `*` matches any text.
+Patterns prefixed with `!` take precedence regardless of order.
+
+With `PROXY_BY_DEFAULT=true`, this example rewrites links to `fuwn.net`
+and preserves other Gemini URLs.
 
 ```dotenv
-CSS_EXTERNAL=https://cdnjs.cloudflare.com/ajax/libs/mini.css/3.0.1/mini-default.min.css
+KEEP_GEMINI=!gemini://fuwn.net,!gemini://fuwn.net/*,gemini://*
 ```
 
-## `KEEP_GEMINI`
+## Appearance
 
-A comma-separated list of Gemini URL fragments to keep as is when proxying.
+The [built-in stylesheet](./default.css) follows the browser's light or dark theme.
 
-Wildcards are supported using the `*` character, and exceptions can be made
-using the `!` character
-
-```dotenv
-# These rules ensure that all Gemini URLs will be left untouched in the proxied
-# HTML response except for URLs under the "fuwn.net" domain
-KEEP_GEMINI=!*fuwn.net/*,gemini://*
-```
-
-## `HEAD`
-
-Insert any string at the end of the HTML `<head>`
-
-```dotenv
-HEAD=<script>/* September */</script><style>/* September */</style>
-```
-
-## `PROXY_BY_DEFAULT`
-
-Control whether all Gemini URLs are proxied.
-
-Similar to `KEEP_GEMINI`, but global
-
-This configuration value defaults to `true`.
-
-```dotenv
-PROXY_BY_DEFAULT=false
-```
-
-## `FAVICON_EXTERNAL`
-
-An external favicon file to apply to the HTML response
-
-```dotenv
-FAVICON_EXTERNAL=https://example.com/favicon.ico
-```
-
-## `PLAIN_TEXT_ROUTE`
-
-A comma-separated list of paths to treat as plain text routes
-
-These patterns do not support regular expressions, but do support the use of `*`
-as a wildcard.
-
-```dotenv
-PLAIN_TEXT_ROUTE=/robots.txt,/license.txt,*.xml
-```
-
-## `MATHJAX`
-
-Enable MathJax support for rendering LaTeX within `$` and `$$` delimiters.
-
-This configuration value defaults to `false`.
-
-```dotenv
-MATHJAX=true
-```
-
-## `HEADER`
-
-Adds a large text header to the top of a proxy page
-
-Only available in styled routes
-
-```dotenv
-HEADER="This string will show up at the top of my proxied capsule."
-```
-
-## `EMBED_IMAGES`
-
-Embed images in the HTML response if a link to an image is found.
-
-A value of `1` will enable this feature, while keeping a link to the image.
-
-Any non-empty value other than `1` will enable this feature, while removing the link to the image.
-
-```dotenv
-EMBED_IMAGES=2
-```
-
-## `CONDENSE_LINKS`
-
-Condense adjacent links to a single line
-
-A value of `*` will condense all adjacent links to a single line.
-
-A comma-separated list of paths will condense adjacent links to a single line only on those paths.
-
-### Example
-
-```plaintext
-<!-- Not condensed -->
-
-<p><a href="/">Link</a></p>
-<p><a href="/">Link</a></p>
-<p><a href="/">Link</a></p>
-
-<!-- Condensed -->
-<p><a href="/">Link</a> | <a href="/">Link</a> | <a href="/">Link</a></p>
-```
-
-## `PRIMARY_COLOR`
-
-Set the primary colour of elements in the default stylesheet. This field
-controls the colour of items such as links and highlights.
-
-Popular choices are `var(--base0D)` for a blue, or `var(--base09)` for an
-amber colour.
-
-The previous spelling, `PRIMARY_COLOUR`, is still accepted when `PRIMARY_COLOR`
-is unset. If both are set, `PRIMARY_COLOR` takes precedence.
-
-### Examples
-
-```plaintext
-PRIMARY_COLOR=var(--base09)
-PRIMARY_COLOR=red
-PRIMARY_COLOR=#ff0000
-```
-
-## `HTTP09`
-
-Enable a separate HTTP/0.9 TCP server alongside the main HTTP server
-
-HTTP/0.9 is the simplest version of HTTP. Requests are a bare `GET /path` line,
-and responses are the raw body with no status line or headers. The server returns
-the proxied Gemini content directly (text/gemini for text, raw bytes for images).
-
-This configuration value defaults to `false`.
-
-```dotenv
-HTTP09=true
-```
-
-## `HTTP09_PORT`
-
-Bind the HTTP/0.9 server to a custom port
-
-If no `HTTP09_PORT` is provided or it could not be parsed appropriately as an
-unsigned 16-bit integer, `HTTP09_PORT` will default to `90`.
-
-```dotenv
-HTTP09_PORT=9009
-```
-
-### Testing
-
-```sh
-echo "GET /" | nc localhost 9009
-curl --http0.9 http://localhost:9009/
-```
-
-## `CONDENSE_LINKS_AT_HEADINGS`
-
-This configuration option is similar to `CONDENSE_LINKS`, but only condenses
-links found under specific headings.
-
-For instance, I condense the few links I have on my index page under the
-"# Fuwn[.me]" heading, and I condense my quick links/navigation panel under the
-"## Quick Links" heading.
-
-This way, I don't accidentally condense my entire sitemap, which could be
-hundreds of links long, but I do condense my quick links on every page.
-
-```dotenv
-CONDENSE_LINKS_AT_HEADINGS="## Quick Links,# Fuwn[.me]"
-```
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PRIMARY_COLOR` | `var(--base0D)` | Accent colour in the built-in stylesheet. September accepts `PRIMARY_COLOUR` if `PRIMARY_COLOR` is unset. |
+| `CSS_EXTERNAL` | Unset | Comma-separated stylesheet URLs that replace the built-in stylesheet. Serve each as `text/css`. An empty value disables styles. |
+| `FAVICON_EXTERNAL` | Unset | URL of the site's icon. |
+| `HEADER` | Unset | Trusted HTML above the content on pages served through `ROOT`. |
+| `HEAD` | Unset | Trusted HTML inside the document's `<head>` element. |
+| `MATHJAX` | `false` | Load MathJax from jsDelivr on styled pages. |
