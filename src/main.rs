@@ -7,7 +7,6 @@
   unsafe_code
 )]
 #![deny(clippy::all, clippy::nursery, clippy::pedantic)]
-#![allow(clippy::cast_precision_loss)]
 
 mod environment;
 mod gemini;
@@ -18,11 +17,17 @@ mod response;
 mod robots;
 mod route;
 
-use {actix_web::web, response::default};
+use actix_web::web;
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
-  dotenvy::dotenv().ok();
+  if dotenvy::dotenv().is_err_and(|error| !error.not_found()) {
+    eprintln!(
+      "Could not fully load .env. Check the file and quote values containing \
+       spaces or #."
+    );
+  }
+
   pretty_env_logger::formatted_builder()
     .parse_filters(
       &std::env::var("RUST_LOG")
@@ -36,7 +41,7 @@ async fn main() -> std::io::Result<()> {
 
   actix_web::HttpServer::new(move || {
     actix_web::App::new()
-      .default_service(web::get().to(default))
+      .default_service(web::to(response::respond))
       .wrap(actix_web::middleware::Logger::default())
   })
   .bind(("0.0.0.0", environment::ENVIRONMENT.port))?

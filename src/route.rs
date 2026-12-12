@@ -1,4 +1,4 @@
-use url::Url;
+use {crate::environment::ENVIRONMENT, url::Url};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Route {
@@ -8,42 +8,34 @@ pub enum Route {
   NoCss,
 }
 
-const ROUTE_PREFIXES: [(&str, Route); 4] = [
-  ("/proxy", Route::Proxy),
-  ("/x", Route::Proxy),
-  ("/raw", Route::Raw),
-  ("/nocss", Route::NoCss),
-];
-
 impl Route {
   pub fn from_path(path: &str) -> Result<(Url, Self), url::ParseError> {
-    let proxied = ROUTE_PREFIXES.iter().find_map(|(prefix, route)| {
-      Some((remainder_after_route_segment(path, prefix)?, *route))
-    });
-    let (destination, route) = match proxied {
+    let (destination, route) = match proxy_path(path) {
       Some((remainder, route)) => (format!("gemini://{remainder}"), route),
-      None =>
-        (format!("{}{path}", crate::environment::ENVIRONMENT.root), Self::Root),
+      None => (format!("{}{path}", ENVIRONMENT.root), Self::Root),
     };
 
     Ok((Url::parse(&destination)?, route))
   }
 }
 
-pub fn is_bare_proxy_route(path: &str) -> bool {
-  ROUTE_PREFIXES
-    .iter()
-    .any(|(prefix, _)| remainder_after_route_segment(path, prefix) == Some(""))
+pub fn bare_proxy_route(path: &str) -> Option<Route> {
+  let (destination, route) = proxy_path(path)?;
+
+  destination.is_empty().then_some(route)
 }
 
-fn remainder_after_route_segment<'a>(
-  path: &'a str,
-  prefix: &str,
-) -> Option<&'a str> {
-  match path.strip_prefix(prefix)? {
-    "" => Some(""),
-    remainder => remainder.strip_prefix('/'),
-  }
+fn proxy_path(path: &str) -> Option<(&str, Route)> {
+  let path = path.strip_prefix('/')?;
+  let (segment, remainder) = path.split_once('/').unwrap_or((path, ""));
+  let route = match segment {
+    "proxy" | "x" => Route::Proxy,
+    "raw" => Route::Raw,
+    "nocss" => Route::NoCss,
+    _ => return None,
+  };
+
+  Some((remainder, route))
 }
 
 pub fn matches_pattern(pattern: &str, candidate: &str) -> bool {
@@ -68,7 +60,15 @@ pub fn matches_pattern(pattern: &str, candidate: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-  use super::{is_bare_proxy_route, matches_pattern};
+  use super::{Route, bare_proxy_route, matches_pattern};
+
+  #[test]
+  fn keeps_slashes_in_the_query_out_of_route_matching() {
+    let (url, route) = Route::from_path("/x?next=/example.org/page").unwrap();
+
+    assert!(route == Route::Root);
+    assert_eq!(url.query(), Some("next=/example.org/page"));
+  }
 
   #[test]
   fn matches_wildcards_anywhere_in_a_pattern() {
@@ -86,9 +86,9 @@ mod tests {
 
   #[test]
   fn recognises_proxy_routes_without_a_destination() {
-    assert!(is_bare_proxy_route("/proxy"));
-    assert!(is_bare_proxy_route("/nocss/"));
-    assert!(!is_bare_proxy_route("/proxy/example.org"));
-    assert!(!is_bare_proxy_route("/proxying"));
+    assert!(bare_proxy_route("/proxy") == Some(Route::Proxy));
+    assert!(bare_proxy_route("/nocss/") == Some(Route::NoCss));
+    assert!(bare_proxy_route("/proxy/example.org").is_none());
+    assert!(bare_proxy_route("/proxying").is_none());
   }
 }

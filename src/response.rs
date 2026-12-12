@@ -7,10 +7,11 @@ use {
   },
   actix_web::{
     Error, HttpRequest, HttpResponse, HttpResponseBuilder,
+    error::{ErrorBadGateway, ErrorBadRequest, ErrorGatewayTimeout},
     http::{Method, StatusCode, header},
     web::Form,
   },
-  germ::request::Status,
+  germ::request::{Status, StatusCategory},
   percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode},
   std::{
     fmt::Write,
@@ -22,11 +23,11 @@ use {
 const CSS: &str = include_str!("../default.css");
 const UNRESERVED_QUERY_CHARACTERS: &AsciiSet =
   &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
-const BARE_PROXY_ROUTE_PAGE: &str = r"<h1>September</h1>
-<p>This is a proxy path. Specify a Gemini URL without the protocol (<code>gemini://</code>) to proxy it.</p>
-<p>To proxy <code>gemini://fuwn.net/uptime</code>, visit <code>https://fuwn.net/proxy/fuwn.net/uptime</code>.</p>
-<p>Additionally, you may visit <code>/raw</code> to view the raw Gemini content, or <code>/nocss</code> to view the content without CSS.</p>
-";
+const BARE_PROXY_ROUTE_PAGE: &str = r#"<h1>September</h1>
+<p>To open a Gemini page, put its address after <code>/proxy/</code> and leave out <code>gemini://</code>.</p>
+<p>Try <a href="/proxy/fuwn.net/uptime">/proxy/fuwn.net/uptime</a>.</p>
+<p><a href="/nocss/fuwn.net/uptime">Without CSS</a> · <a href="/raw/fuwn.net/uptime">Raw Gemini</a></p>
+</body></html>"#;
 
 impl actix_web::ResponseError for FetchError {
   fn status_code(&self) -> StatusCode {
@@ -38,18 +39,20 @@ impl actix_web::ResponseError for FetchError {
   }
 }
 
-fn sandboxed_upstream_response(status: StatusCode) -> HttpResponseBuilder {
-  let mut response = HttpResponse::build(status);
-
+fn sandboxed_upstream_response(
+  response: &mut HttpResponseBuilder,
+  content_type: &str,
+  body: &[u8],
+) -> HttpResponse {
   response.insert_header((header::CONTENT_SECURITY_POLICY, "sandbox"));
   response.insert_header((header::X_CONTENT_TYPE_OPTIONS, "nosniff"));
 
-  response
+  response.content_type(content_type).body(body.to_vec())
 }
 
 fn http_status(status: Status) -> StatusCode {
   match i32::from(status) {
-    20..=29 => StatusCode::OK,
+    10..=29 => StatusCode::OK,
     51 => StatusCode::NOT_FOUND,
     52 => StatusCode::GONE,
     _ => StatusCode::BAD_GATEWAY,
@@ -139,33 +142,27 @@ fn page_start(
       } else {
         "temporarily"
       },
-      fetched.url,
+      html_escape(fetched.url.as_str()),
     );
   }
 
   page
 }
 
-fn input_page(
-  route: Route,
-  fetched: &Fetched,
-  language: &str,
-  form_action: &str,
-) -> String {
+fn input_page(route: Route, fetched: &Fetched) -> String {
   let prompt = html_escape(fetched.response.meta());
-  let mut page = page_start(route, fetched, language, &prompt);
+  let mut page = page_start(route, fetched, "", &prompt);
   let input_field = if fetched.response.status() == Status::SensitiveInput {
-    "<input name=\"input\" type=\"password\" autofocus>"
+    "<input id=\"answer\" name=\"input\" type=\"password\" autofocus>"
   } else {
-    "<textarea name=\"input\" rows=\"8\" autofocus></textarea>"
+    "<textarea id=\"answer\" name=\"input\" rows=\"8\" autofocus></textarea>"
   };
   let _ = write!(
     &mut page,
-    "<p>{}</p><form method=\"post\" action=\"{}\"><input type=\"hidden\" \
-     name=\"target\" value=\"{}\">{}<button \
+    "<p><label for=\"answer\">{}</label></p><form method=\"post\"><input \
+     type=\"hidden\" name=\"target\" value=\"{}\">{}<button \
      type=\"submit\">Submit</button></form></body></html>",
     prompt,
-    html_escape(form_action),
     html_escape(fetched.url.as_ref()),
     input_field,
   );
@@ -181,24 +178,24 @@ fn proxy_information(
   let status = fetched.response.status();
 
   format!(
-    "<details>\n<summary>Proxy Information</summary>
+    r#"<details>
+<summary>Proxy Information</summary>
 <dl>
-<dt>Original URL</dt><dd><a href=\"{}\">{0}</a></dd>
+<dt>Original URL</dt><dd><a href="{}">{0}</a></dd>
 <dt>Status Code</dt><dd>{} ({})</dd>
 <dt>Meta</dt><dd><code>{}</code></dd>
-<dt>Capsule Response Time</dt><dd>{} milliseconds</dd>
-<dt>Gemini-to-HTML Time</dt><dd>{} milliseconds</dd>
+<dt>Capsule Response Time</dt><dd>{:.3} milliseconds</dd>
+<dt>Gemini-to-HTML Time</dt><dd>{:.3} milliseconds</dd>
 </dl>
-<p>This content has been proxied by <a \
-     href=\"https://github.com/gemrest/september{}\">September ({})</a>.</p>
-</details></body></html>",
-    original_url,
+<p>Proxied by <a href="https://github.com/gemrest/september/tree/{}">September ({})</a>.</p>
+</details></body></html>"#,
+    html_escape(original_url.as_str()),
     status,
     i32::from(status),
     html_escape(fetched.response.meta()),
-    fetched.request_duration.as_nanos() as f64 / 1_000_000.0,
-    conversion_duration.as_nanos() as f64 / 1_000_000.0,
-    format_args!("/tree/{}", env!("GIT_SHA")),
+    fetched.request_duration.as_secs_f64() * 1000.0,
+    conversion_duration.as_secs_f64() * 1000.0,
+    env!("GIT_SHA"),
     env!("GIT_SHA").get(0..5).unwrap_or("UNKNOWN"),
   )
 }
@@ -213,13 +210,9 @@ fn destination(
   http_request: &HttpRequest,
   input_submission: Option<&InputSubmission>,
 ) -> Result<(Url, Route), url::ParseError> {
-  let query = http_request
-    .uri()
-    .query()
-    .map(|query| format!("?{query}"))
-    .unwrap_or_default();
-  let (mut url, route) =
-    Route::from_path(&format!("{}{query}", http_request.path()))?;
+  let (mut url, route) = Route::from_path(http_request.path())?;
+
+  url.set_query(http_request.uri().query());
 
   if let Some(submission) =
     input_submission.filter(|_| http_request.method() == Method::POST)
@@ -243,118 +236,117 @@ fn destination(
   Ok((url, route))
 }
 
-#[allow(clippy::future_not_send)]
-pub async fn default(
-  http_request: HttpRequest,
-  input_submission: Option<Form<InputSubmission>>,
-) -> Result<HttpResponse, Error> {
-  tokio::time::timeout(
-    proxy::MAXIMUM_DURATION,
-    default_inner(http_request, input_submission),
-  )
-  .await
-  .unwrap_or_else(|_| {
-    Err(actix_web::error::ErrorGatewayTimeout("The Gemini request timed out."))
-  })
+fn redact_submitted_queries(original: &mut Url, destination: &mut Url) {
+  original.set_query(None);
+  destination.set_query(None);
 }
 
 #[allow(clippy::future_not_send)]
-async fn default_inner(
+pub async fn respond(
   http_request: HttpRequest,
   input_submission: Option<Form<InputSubmission>>,
 ) -> Result<HttpResponse, Error> {
-  if route::is_bare_proxy_route(http_request.path()) {
+  let path = http_request.path();
+
+  if let Some(route) = route::bare_proxy_route(path) {
+    let head = document_head("en", "September", route != Route::NoCss);
+
     return Ok(
-      HttpResponse::Ok().content_type("text/html").body(BARE_PROXY_ROUTE_PAGE),
+      HttpResponse::Ok()
+        .content_type("text/html; charset=utf-8")
+        .body(head + BARE_PROXY_ROUTE_PAGE),
     );
   }
 
-  let (url, route) = destination(&http_request, input_submission.as_deref())
-    .map_err(actix_web::error::ErrorBadRequest)?;
-  let fetched = proxy::fetch(&url).await?;
+  let (mut url, route) =
+    destination(&http_request, input_submission.as_deref())
+      .map_err(ErrorBadRequest)?;
+  let mut fetched =
+    tokio::time::timeout(proxy::MAXIMUM_DURATION, proxy::fetch(&url))
+      .await
+      .map_err(|_| ErrorGatewayTimeout("The Gemini request timed out."))??;
+  let submitted = http_request.method() == Method::POST;
   let response = &fetched.response;
   let status = response.status();
-  let http_status = http_status(status);
-  let meta = germ::meta::Meta::from_string(response.meta());
-  let charset =
-    meta.parameters().get("charset").map_or("utf-8", String::as_str);
-  let language = meta.parameters().get("lang").map_or("", String::as_str);
-  let html_content_type = format!("text/html; charset={charset}");
-  let plain_text_content_type = format!("text/plain; charset={charset}");
+  let plain = ENVIRONMENT.plain_text_route.iter().any(|pattern| {
+    route::matches_pattern(pattern, path)
+      || route::matches_pattern(pattern, path.trim_end_matches('/'))
+  });
+  let mut builder = HttpResponse::build(http_status(status));
 
-  if response.meta().starts_with("image/") {
-    if let Some(content_bytes) = response.content_bytes() {
-      return Ok(
-        sandboxed_upstream_response(http_status)
-          .content_type(response.meta())
-          .body(content_bytes.to_vec()),
-      );
-    }
+  if submitted {
+    redact_submitted_queries(&mut url, &mut fetched.url);
   }
 
-  if ENVIRONMENT.plain_text_route.iter().any(|pattern| {
-    route::matches_pattern(pattern, http_request.path())
-      || route::matches_pattern(
-        pattern,
-        http_request.path().trim_end_matches('/'),
-      )
-  }) {
+  if submitted || status == Status::SensitiveInput {
+    builder.insert_header((header::CACHE_CONTROL, "no-store"));
+  }
+
+  if status.category() == Some(StatusCategory::Input) {
+    if route == Route::Raw || plain {
+      return Ok(
+        builder
+          .content_type("text/plain; charset=utf-8")
+          .body(response.meta().to_owned()),
+      );
+    }
+
     return Ok(
-      HttpResponse::build(http_status)
-        .content_type(plain_text_content_type)
-        .body(response.content().unwrap_or_default()),
+      builder
+        .content_type("text/html; charset=utf-8")
+        .body(input_page(route, &fetched)),
     );
   }
 
-  if matches!(status, Status::Input | Status::SensitiveInput) {
-    if route == Route::Raw {
-      return Ok(
-        HttpResponse::Ok()
-          .content_type(plain_text_content_type)
-          .body(response.meta().to_string()),
-      );
-    }
+  let successful = status.category() == Some(StatusCategory::Success);
+  let content_type = if successful && !response.meta().is_empty() {
+    response.meta()
+  } else {
+    "text/gemini; charset=utf-8"
+  };
+  let meta = germ::meta::Meta::from_string(content_type);
+  let language = meta.parameters().get("lang").map_or("", String::as_str);
+  let image = meta
+    .mime()
+    .split_once('/')
+    .is_some_and(|(kind, _)| kind.eq_ignore_ascii_case("image"));
 
-    let mut response_builder = HttpResponse::Ok();
+  if image || route == Route::Raw || plain {
+    let plain_type = (plain && !image).then(|| {
+      let charset = meta
+        .parameters()
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("charset"))
+        .map_or("utf-8", |(_, value)| value.as_str());
 
-    if status == Status::SensitiveInput {
-      response_builder.insert_header((header::CACHE_CONTROL, "no-store"));
-    }
+      format!("text/plain; charset={charset}")
+    });
 
-    return Ok(response_builder.content_type(html_content_type).body(
-      input_page(route, &fetched, language, &http_request.uri().to_string()),
+    return Ok(sandboxed_upstream_response(
+      &mut builder,
+      plain_type.as_deref().unwrap_or(content_type),
+      response.content_bytes().unwrap_or_default(),
     ));
   }
 
-  if route == Route::Raw {
-    return Ok(
-      sandboxed_upstream_response(http_status)
-        .content_type(format!("{}; charset={charset}", meta.mime()))
-        .body(response.content().unwrap_or_default()),
-    );
-  }
+  builder.content_type("text/html; charset=utf-8");
 
-  let conversion_started_at = Instant::now();
   let content = response.content().unwrap_or_default();
-  let (title, body) = crate::html::from_gemini(&content, &fetched.url, route)
-    .ok_or_else(|| {
-    actix_web::error::ErrorBadGateway(
-      "could not convert Gemini content to HTML",
-    )
-  })?;
+  let conversion_started_at = Instant::now();
+  let Some((title, body)) =
+    crate::html::from_gemini(&content, &fetched.url, route)
+  else {
+    return Err(ErrorBadGateway("could not convert Gemini content to HTML"));
+  };
   let conversion_duration = conversion_started_at.elapsed();
 
   if route == Route::NoCss {
-    return Ok(
-      HttpResponse::build(http_status)
-        .content_type(html_content_type)
-        .body(body),
-    );
+    return Ok(builder.body(body));
   }
 
   let mut page = page_start(route, &fetched, language, &title);
 
-  if status == Status::Success {
+  if successful {
     page.push_str(&body);
   } else {
     let _ = write!(&mut page, "<p>{}</p>", html_escape(response.meta()));
@@ -362,9 +354,7 @@ async fn default_inner(
 
   page.push_str(&proxy_information(&url, &fetched, conversion_duration));
 
-  Ok(
-    HttpResponse::build(http_status).content_type(html_content_type).body(page),
-  )
+  Ok(builder.body(page))
 }
 
 #[cfg(test)]
@@ -372,10 +362,27 @@ mod tests {
   use {
     super::{FetchError, document_head, sandboxed_upstream_response},
     actix_web::{
-      ResponseError,
+      HttpResponse, ResponseError,
       http::{StatusCode, header},
     },
   };
+
+  #[test]
+  fn replaces_the_redirect_query_with_multiline_input() {
+    let request = actix_web::test::TestRequest::post()
+      .uri("/proxy/example.org/start")
+      .to_http_request();
+    let submission = super::InputSubmission {
+      target: Some("gemini://example.org/search?action=go".into()),
+      input:  "a+b&c%\r\nsecond\tline".into(),
+    };
+    let (target, _) = super::destination(&request, Some(&submission)).unwrap();
+
+    assert_eq!(
+      target.as_str(),
+      "gemini://example.org/search?a%2Bb%26c%25%0Asecond%09line"
+    );
+  }
 
   #[test]
   fn escapes_gemini_language_in_html_attribute() {
@@ -399,12 +406,15 @@ mod tests {
     );
   }
 
-  #[test]
-  fn sandboxes_direct_upstream_content() {
+  #[actix_web::test]
+  async fn sandboxes_direct_upstream_content() {
     for content_type in ["text/html", "image/svg+xml", "image/png"] {
-      let response = sandboxed_upstream_response(StatusCode::OK)
-        .content_type(content_type)
-        .body("upstream body");
+      let bytes = [0, 128, 255];
+      let response = sandboxed_upstream_response(
+        &mut HttpResponse::Ok(),
+        content_type,
+        &bytes,
+      );
 
       assert_eq!(
         response.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
@@ -417,6 +427,10 @@ mod tests {
       assert_eq!(
         response.headers().get(header::CONTENT_TYPE).unwrap(),
         content_type
+      );
+      assert_eq!(
+        actix_web::body::to_bytes(response.into_body()).await.unwrap(),
+        &bytes[..]
       );
     }
   }
