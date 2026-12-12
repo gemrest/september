@@ -19,7 +19,7 @@ codegen-units = 1
 opt-level = 3
 
 [dependencies]
-germ = { version = "0.7.1", default-features = false, features = ["ast", "convert", "meta", "request"] }
+germ = { version = "0.7.2", default-features = false, features = ["ast", "convert", "meta", "request"] }
 anyhow = "1"
 actix-web = { version = "4.20.0", default-features = false, features = [
   "macros", "http2", "unicode", "compress-brotli", "compress-gzip", "compress-zstd",

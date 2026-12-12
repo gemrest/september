@@ -628,9 +628,9 @@ dependencies = [
 
 [[package]]
 name = "germ"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "654d965ba9d228d8329c5610855815a420548a0e9f249bffa0db0e5bf536d921"
+checksum = "fbc245300b31ffa1d1e926918510c364622bbb764acb253d84f720251f01eb21"
 dependencies = [
  "rustls",
  "tokio",
