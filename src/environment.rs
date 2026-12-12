@@ -24,16 +24,11 @@ pub struct Environment {
 
 impl Environment {
   fn from_environment() -> Self {
+    let root = variable("ROOT").unwrap_or_else(|| "gemini://fuwn.net".into());
+
     Self {
       port:                       port("PORT", 80),
-      root:                       variable("ROOT").unwrap_or_else(|| {
-        log::warn!(
-          "could not use ROOT from environment variables, proceeding with \
-           default root: gemini://fuwn.net"
-        );
-
-        "gemini://fuwn.net".to_string()
-      }),
+      root:                       root.trim_end_matches('/').to_owned(),
       css_external:               variable("CSS_EXTERNAL"),
       primary_color:              variable("PRIMARY_COLOR")
         .or_else(|| variable("PRIMARY_COLOUR")),
@@ -46,7 +41,8 @@ impl Environment {
       condense_links_at_headings: list("CONDENSE_LINKS_AT_HEADINGS"),
       proxy_by_default:           flag("PROXY_BY_DEFAULT", true),
       keep_gemini:                list("KEEP_GEMINI"),
-      embed_images:               variable("EMBED_IMAGES"),
+      embed_images:               variable("EMBED_IMAGES")
+        .filter(|mode| !mode.is_empty()),
       http09:                     flag("HTTP09", false),
       http09_port:                port("HTTP09_PORT", 90),
     }
@@ -56,7 +52,7 @@ impl Environment {
 fn variable(name: &str) -> Option<String> { std::env::var(name).ok() }
 
 fn flag(name: &str, default: bool) -> bool {
-  variable(name).map_or(default, |value| value.to_lowercase() == "true")
+  variable(name).map_or(default, |value| value.eq_ignore_ascii_case("true"))
 }
 
 fn list(name: &str) -> Vec<String> {

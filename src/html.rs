@@ -35,31 +35,47 @@ fn sanitize_href(href: &str) -> String {
   html_escape(&cleaned)
 }
 
-fn link_from_host_href(url: &Url, href: &str) -> Option<String> {
+fn resolve_link(url: &Url, href: &str) -> Option<Url> {
   if let Some(destination) = href.strip_prefix("/proxy/") {
-    Some(format!("gemini://{destination}"))
-  } else {
-    Some(format!(
-      "gemini://{}{}{}",
-      url.host_str()?,
-      { if href.starts_with('/') { "" } else { "/" } },
-      href
-    ))
+    return Url::parse(&format!("gemini://{destination}")).ok();
   }
+
+  url.join(href).ok()
 }
 
-fn resolve_link(url: &Url, href: &str) -> Option<String> {
-  if href.starts_with("/proxy/") {
-    return link_from_host_href(url, href);
+fn keep_gemini(url: &Url, patterns: &[String]) -> bool {
+  let mut keep = false;
+
+  for pattern in patterns {
+    if let Some(exception) = pattern.strip_prefix('!') {
+      if matches_pattern(exception, url.as_str()) {
+        return false;
+      }
+    } else {
+      keep |= matches_pattern(pattern, url.as_str());
+    }
   }
 
-  let is_host_relative = href.starts_with('/') && !href.starts_with("//");
+  keep
+}
 
-  if href.contains(':') && !is_host_relative {
+fn link_href(base: &Url, href: &str, route: Route) -> Option<String> {
+  let Some(destination) = resolve_link(base, href) else {
+    return (href.starts_with("/proxy/") || href.contains(':'))
+      .then(|| href.to_string());
+  };
+
+  if destination.scheme() != "gemini" {
     return Some(href.to_string());
   }
 
-  Some(url.join(href).ok()?.to_string())
+  if !ENVIRONMENT.proxy_by_default
+    || keep_gemini(&destination, &ENVIRONMENT.keep_gemini)
+  {
+    return Some(destination.to_string());
+  }
+
+  Some(route.href(&destination, &ENVIRONMENT.root))
 }
 
 fn render_text(text: &str) -> String {
@@ -104,31 +120,28 @@ fn embedded_image(href: &str, label: &str, mode: &str) -> Option<String> {
   Some(html)
 }
 
-fn align_adjacent_links(html: &mut String, previous_link_count: usize) {
-  if previous_link_count == 0 {
-    return;
-  }
-
-  if let Some(position) = html.rfind(GEMINI_FRAGMENT) {
-    html.replace_range(position..position + GEMINI_FRAGMENT.len(), "");
-  }
+fn condense_path(url: &Url) -> bool {
+  ENVIRONMENT
+    .condense_links
+    .iter()
+    .any(|path| path == "*" || path == url.path())
 }
 
 struct ProxyRenderer<'a> {
-  url:                          &'a Url,
-  route:                        Route,
-  title:                        String,
-  previous_link_count:          Option<usize>,
-  condense_links:               bool,
-  condense_links_under_heading: bool,
-  link_failed:                  bool,
+  url:            &'a Url,
+  route:          Route,
+  title:          String,
+  links_open:     bool,
+  condense_links: bool,
+  link_failed:    bool,
 }
 
 impl ProxyRenderer<'_> {
   fn close_links(&mut self, html: &mut String) {
-    if let Some(previous_link_count) = self.previous_link_count.take() {
+    if self.links_open {
       html.push_str("</p>");
-      align_adjacent_links(html, previous_link_count);
+
+      self.links_open = false;
     }
   }
 
@@ -139,58 +152,7 @@ impl ProxyRenderer<'_> {
     html: &mut String,
   ) -> Option<()> {
     let label = label.unwrap_or(destination);
-    let mut href = resolve_link(self.url, destination)?;
-    let external_scheme =
-      href.contains("://") && !href.starts_with("gemini://");
-
-    if ENVIRONMENT.proxy_by_default
-      && href.contains("gemini://")
-      && !external_scheme
-    {
-      let destination_host = href
-        .trim_start_matches("gemini://")
-        .trim_end_matches('/')
-        .split('/')
-        .next()
-        .unwrap_or_default();
-
-      if self.route != Route::Root
-        || destination_host != self.url.host_str().unwrap_or_default()
-      {
-        href = format!(
-          "/{}/{}",
-          if self.route == Route::NoCss { "nocss" } else { "proxy" },
-          href.trim_start_matches("gemini://")
-        );
-      } else {
-        href = href.trim_start_matches("gemini://").replacen(
-          self.url.host_str()?,
-          "",
-          1,
-        );
-      }
-    }
-
-    let patterns = &ENVIRONMENT.keep_gemini;
-
-    if !patterns.is_empty()
-      && (href.starts_with('/') || !href.contains("://"))
-      && !external_scheme
-    {
-      let temporary_href = link_from_host_href(self.url, &href)?;
-      let is_excluded = patterns
-        .iter()
-        .filter_map(|pattern| pattern.strip_prefix('!'))
-        .any(|pattern| matches_pattern(pattern, &temporary_href));
-      let is_included = patterns
-        .iter()
-        .filter(|pattern| !pattern.starts_with('!'))
-        .any(|pattern| matches_pattern(pattern, &temporary_href));
-
-      if is_included && !is_excluded {
-        href = temporary_href;
-      }
-    }
+    let href = link_href(self.url, destination, self.route)?;
 
     if let Some(image) = ENVIRONMENT
       .embed_images
@@ -203,25 +165,21 @@ impl ProxyRenderer<'_> {
       return Some(());
     }
 
-    if let Some(previous_link_count) = self.previous_link_count {
-      if self.condense_links || self.condense_links_under_heading {
-        align_adjacent_links(html, previous_link_count);
-        html.push_str(r#" <span class="gemini-fragment">|</span> "#);
-
-        self.previous_link_count = Some(previous_link_count + 1);
-      } else {
-        html.push_str("<br />");
-      }
-    } else {
+    if !self.links_open {
       html.push_str("<p>");
+      html.push_str(GEMINI_FRAGMENT);
 
-      self.previous_link_count = Some(0);
+      self.links_open = true;
+    } else if self.condense_links {
+      html.push_str(r#" <span class="gemini-fragment">|</span> "#);
+    } else {
+      html.push_str("<br />");
+      html.push_str(GEMINI_FRAGMENT);
     }
 
     let _ = write!(
       html,
-      r#"{}<a href="{}">{}</a>"#,
-      GEMINI_FRAGMENT,
+      r#"<a href="{}">{}</a>"#,
       sanitize_href(&href),
       render_text(label).trim(),
     );
@@ -248,13 +206,6 @@ impl Renderer for ProxyRenderer<'_> {
       return true;
     }
 
-    let condensible_heading =
-      ENVIRONMENT.condense_links_at_headings.contains(&node.to_gemtext());
-
-    if condensible_heading {
-      self.condense_links_under_heading = true;
-    }
-
     if !matches!(node, Node::Link { .. }) {
       self.close_links(html);
     }
@@ -268,9 +219,10 @@ impl Renderer for ProxyRenderer<'_> {
       }
 
       Node::Heading { level, text } => {
-        if !condensible_heading {
-          self.condense_links_under_heading = false;
-        }
+        self.condense_links = condense_path(self.url)
+          || ENVIRONMENT
+            .condense_links_at_headings
+            .contains(&node.to_gemtext());
 
         if self.title.is_empty() && *level == HeadingLevel::One {
           self.title = render_text(text).trim().to_string();
@@ -295,12 +247,8 @@ pub fn from_gemini(
     url,
     route,
     title: String::new(),
-    previous_link_count: None,
-    condense_links: ENVIRONMENT
-      .condense_links
-      .iter()
-      .any(|path| path == "*" || path == url.path()),
-    condense_links_under_heading: false,
+    links_open: false,
+    condense_links: condense_path(url),
     link_failed: false,
   };
   let html = germ::convert::html::from_string(content, &mut renderer);
@@ -316,8 +264,7 @@ pub fn from_gemini(
 mod tests {
   use {
     super::{
-      embedded_image, from_gemini, link_from_host_href, render_text,
-      resolve_link,
+      embedded_image, from_gemini, keep_gemini, render_text, resolve_link,
     },
     crate::route::Route,
     url::Url,
@@ -327,26 +274,27 @@ mod tests {
   fn resolves_links_relative_to_the_current_document() {
     let url = Url::parse("gemini://example.org:1966/dir/page").unwrap();
 
-    assert_eq!(
-      resolve_link(&url, "next").as_deref(),
-      Some("gemini://example.org:1966/dir/next")
-    );
-    assert_eq!(
-      resolve_link(&url, "../next").as_deref(),
-      Some("gemini://example.org:1966/next")
-    );
-    assert_eq!(
-      resolve_link(&url, "?q=one").as_deref(),
-      Some("gemini://example.org:1966/dir/page?q=one")
-    );
-    assert_eq!(
-      resolve_link(&url, "/next").as_deref(),
-      Some("gemini://example.org:1966/next")
-    );
-    assert_eq!(
-      link_from_host_href(&url, "/proxy/other.org/proxy/next").as_deref(),
-      Some("gemini://other.org/proxy/next")
-    );
+    for (href, expected) in [
+      ("next", "gemini://example.org:1966/dir/next"),
+      ("../next", "gemini://example.org:1966/next"),
+      ("?q=one:two", "gemini://example.org:1966/dir/page?q=one:two"),
+      ("/next", "gemini://example.org:1966/next"),
+      ("/proxy/other.org/proxy/next", "gemini://other.org/proxy/next"),
+      ("mailto:user@example.org", "mailto:user@example.org"),
+    ] {
+      assert_eq!(resolve_link(&url, href).unwrap().as_str(), expected);
+    }
+  }
+
+  #[test]
+  fn exceptions_override_matching_capsules_in_either_order() {
+    let url = Url::parse("gemini://example.org:1966/a").unwrap();
+    let mut patterns = vec!["gemini://*".into(), "!*example.org:1966/*".into()];
+
+    assert!(!keep_gemini(&url, &patterns));
+    patterns.reverse();
+    assert!(!keep_gemini(&url, &patterns));
+    assert!(keep_gemini(&url, &patterns[1..]));
   }
 
   #[test]
@@ -363,12 +311,17 @@ mod tests {
   }
 
   #[test]
-  fn closes_a_final_link_paragraph() {
+  fn keeps_the_page_readable_when_a_link_has_an_invalid_port() {
     let url = Url::parse("gemini://example.org/current").unwrap();
-    let (_, html) = from_gemini("=> /next Next\n", &url, Route::Root).unwrap();
 
-    assert!(html.contains("<p>"));
-    assert!(html.ends_with("</p>"));
+    for prefix in ["https://", "gemini://", "/proxy/", "//"] {
+      let content =
+        format!("=> {prefix}example.org:abc/ Broken\n=> /next Next");
+      let (_, html) = from_gemini(&content, &url, Route::Root).unwrap();
+
+      assert!(html.contains("Broken</a>"));
+      assert!(html.ends_with("Next</a></p>"));
+    }
   }
 
   #[test]
