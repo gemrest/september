@@ -35,16 +35,20 @@ async fn main() -> std::io::Result<()> {
     )
     .init();
 
-  if environment::ENVIRONMENT.http09 {
-    tokio::spawn(http09::serve());
-  }
-
-  actix_web::HttpServer::new(move || {
+  let server = actix_web::HttpServer::new(move || {
     actix_web::App::new()
       .default_service(web::to(response::respond))
       .wrap(actix_web::middleware::Logger::default())
   })
-  .bind(("0.0.0.0", environment::ENVIRONMENT.port))?
-  .run()
-  .await
+  .bind(("0.0.0.0", environment::ENVIRONMENT.port))?;
+
+  for address in server.addrs() {
+    log::info!("HTTP server listening on {address}");
+  }
+
+  if environment::ENVIRONMENT.http09 {
+    tokio::spawn(http09::serve());
+  }
+
+  server.run().await
 }

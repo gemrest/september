@@ -32,3 +32,9 @@ url = "2.5.9"
 percent-encoding = "2.3.2"
 comrak = { version = "1.2.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+rcgen = { version = "0.13", default-features = false, features = ["ring"] }
+temp-dir = "0.2.0"
+tokio = { version = "1", features = ["macros", "process", "rt"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }

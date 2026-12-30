@@ -14,17 +14,18 @@ const REQUEST_LINE_TIMEOUT: Duration = Duration::from_secs(10);
 pub async fn serve() {
   let address = format!("0.0.0.0:{}", ENVIRONMENT.http09_port);
   let listener = match TcpListener::bind(&address).await {
-    Ok(listener) => {
-      info!("HTTP/0.9 server listening on {address}");
-
-      listener
-    }
+    Ok(listener) => listener,
     Err(error) => {
       error!("failed to bind HTTP/0.9 server to {address}: {error}");
 
       return;
     }
   };
+
+  match listener.local_addr() {
+    Ok(address) => info!("HTTP/0.9 server listening on {address}"),
+    Err(error) => warn!("could not read HTTP/0.9 server address: {error}"),
+  }
 
   loop {
     let (stream, peer) = match listener.accept().await {
