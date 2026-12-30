@@ -4,7 +4,7 @@ use {
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
     net::{TcpListener, TcpStream},
     process::{ChildStderr, Command},
-    time::timeout,
+    time::{Instant, timeout, timeout_at},
   },
   tokio_rustls::{
     TlsAcceptor,
@@ -163,25 +163,48 @@ async fn proxies_a_local_capsule_over_both_http_listeners() -> anyhow::Result<()
     .kill_on_drop(true)
     .spawn()?;
   let mut stderr = BufReader::new(proxy.stderr.take().unwrap()).lines();
-
-  timeout(Duration::from_secs(15), async {
+  let deadline = Instant::now() + Duration::from_secs(15);
+  let ports = timeout_at(deadline, async {
     let port = listening_port(&mut stderr, "HTTP server listening on ").await?;
     let http09_port =
       listening_port(&mut stderr, "HTTP/0.9 server listening on ").await?;
 
-    tokio::spawn(async move {
-      while let Ok(Some(line)) = stderr.next_line().await {
-        eprintln!("{line}");
-      }
-    });
+    anyhow::Ok((port, http09_port))
+  })
+  .await;
+  let mut reader = tokio::spawn(async move {
+    while let Some(line) = stderr.next_line().await? {
+      eprintln!("{line}");
+    }
+
+    anyhow::Ok(())
+  });
+  let requests = tokio::spawn(timeout_at(deadline, async move {
+    let (port, http09_port) = ports??;
 
     tokio::try_join!(
       serve_capsule(capsule, &root),
       exercise_proxy(port, http09_port, &host)
     )
+  }))
+  .await;
+  let cleanup = timeout(Duration::from_secs(2), async {
+    tokio::join!(proxy.kill(), &mut reader)
   })
-  .await??;
-  proxy.kill().await?;
+  .await;
 
-  Ok(())
+  if cleanup.is_err() {
+    reader.abort();
+  }
+
+  match requests {
+    Ok(result) => result??,
+    Err(error) => std::panic::resume_unwind(error.try_into_panic()?),
+  };
+
+  let (killed, drained) = cleanup?;
+
+  killed?;
+
+  drained?
 }
