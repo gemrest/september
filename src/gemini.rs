@@ -1,6 +1,7 @@
 use {
   germ::request::{
     CertificateStore, CertificateStoreError, RequestOptions, Response, Status,
+    StatusCategory,
   },
   std::{
     collections::HashMap,
@@ -101,22 +102,29 @@ pub async fn request(url: &Url) -> anyhow::Result<Response> {
   )
 }
 
-pub const fn is_redirect(status: Status) -> bool {
-  matches!(status, Status::PermanentRedirect | Status::TemporaryRedirect)
+pub fn is_redirect(status: Status) -> bool {
+  status.category() == Some(StatusCategory::Redirect)
 }
 
 #[cfg(test)]
 mod tests {
   use {
-    super::{CertificateStore, SessionCertificates},
+    super::{CertificateStore, SessionCertificates, Status, is_redirect},
     url::Url,
   };
 
   #[tokio::test]
   async fn rejects_non_gemini_urls() {
-    let url = Url::parse("https://example.org/").unwrap();
+    let url = Url::parse("https://example.invalid/").unwrap();
+    let error = super::request(&url).await.unwrap_err();
 
-    assert!(super::request(&url).await.is_err());
+    assert_eq!(error.to_string(), "URL must use the gemini scheme");
+  }
+
+  #[test]
+  fn recognises_redirects_by_the_first_status_digit() {
+    assert!(is_redirect(Status::from(32)));
+    assert!(!is_redirect(Status::from(22)));
   }
 
   #[test]

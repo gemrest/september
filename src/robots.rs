@@ -1,6 +1,6 @@
 use {
   crate::gemini,
-  germ::request::Status,
+  germ::request::{Status, StatusCategory},
   std::{
     collections::HashMap,
     sync::{LazyLock, Mutex},
@@ -124,11 +124,10 @@ fn policy_from_response(
     return Some(Vec::new());
   }
 
-  if status != Status::Success
+  if status.category() != Some(StatusCategory::Success)
     || !meta
-      .split(';')
-      .next()
-      .unwrap_or("")
+      .split_once(';')
+      .map_or(meta, |(media_type, _)| media_type)
       .trim()
       .eq_ignore_ascii_case("text/plain")
   {
@@ -147,7 +146,7 @@ fn disallowed_paths(policy: &str, user_agent: &str) -> Vec<String> {
   let mut group_has_directive = false;
 
   for line in policy.lines() {
-    let line = line.split('#').next().unwrap_or("");
+    let line = line.split_once('#').map_or(line, |(directive, _)| directive);
     let Some((field, value)) = line.split_once(':') else {
       continue;
     };
@@ -210,7 +209,10 @@ mod tests {
   fn distinguishes_missing_policy_from_unavailable_policy() {
     assert_eq!(policy_from_response(Status::NotFound, "", None), Some(vec![]));
     assert_eq!(policy_from_response(Status::Gone, "", None), Some(vec![]));
-    assert_eq!(policy_from_response(Status::TemporaryFailure, "", None), None);
+    assert_eq!(
+      policy_from_response(Status::TemporaryFailure, "text/plain", None),
+      None
+    );
     assert_eq!(
       policy_from_response(Status::Success, "text/gemini", None),
       None
@@ -227,14 +229,18 @@ mod tests {
       ),
       None
     );
-    assert_eq!(
-      policy_from_response(
-        Status::Success,
-        "TEXT/PLAIN; charset=utf-8",
-        Some("User-agent: webproxy\nDisallow: /private\n")
-      ),
-      Some(vec!["/private".to_string()])
-    );
+
+    for status in [Status::Success, Status::from(22)] {
+      assert_eq!(
+        policy_from_response(
+          status,
+          "TEXT/PLAIN; charset=utf-8",
+          Some("User-agent: webproxy\nDisallow: /private\n")
+        ),
+        Some(vec!["/private".to_string()]),
+        "{status}"
+      );
+    }
   }
 
   #[test]
@@ -283,6 +289,7 @@ Disallow: /
 ";
 
     assert_eq!(disallowed_paths(policy, "webproxy"), vec!["/"]);
+    assert_eq!(disallowed_paths(policy, "archiver"), vec!["/"]);
   }
 
   #[test]
@@ -297,29 +304,15 @@ Disallow: /draft # This is private.
   }
 
   #[test]
-  fn empty_disallow_ends_a_group() {
-    let policy = "\
-User-agent: webproxy
-Disallow:
+  fn empty_disallow_and_allow_end_a_group() {
+    for directive in ["Disallow:", "Allow: /"] {
+      let policy = format!(
+        "User-agent: webproxy\n{directive}\n\nUser-agent: indexer\nDisallow: \
+         /\n"
+      );
 
-User-agent: indexer
-Disallow: /
-";
-
-    assert_eq!(disallowed_paths(policy, "webproxy"), Vec::<String>::new());
-  }
-
-  #[test]
-  fn allow_ends_a_group() {
-    let policy = "\
-User-agent: webproxy
-Allow: /
-
-User-agent: indexer
-Disallow: /
-";
-
-    assert_eq!(disallowed_paths(policy, "webproxy"), Vec::<String>::new());
+      assert!(disallowed_paths(&policy, "webproxy").is_empty(), "{directive}");
+    }
   }
 
   #[test]
