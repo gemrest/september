@@ -22,7 +22,7 @@ CONDENSE_LINKS_AT_HEADINGS="## Quick Links"
 | `PORT` | `80` | HTTP listening port. Docker's `-p 8080:80` maps host port 8080 to container port 80. |
 | `HTTP09` | `false` | Enable a separate HTTP/0.9 listener that returns raw bytes without headers or forms. |
 | `HTTP09_PORT` | `90` | HTTP/0.9 listening port. |
-| `RUST_LOG` | `actix_web=info` | Log filter. |
+| `RUST_LOG` | `september=warn,actix_web=info` | Log filter. |
 
 With `HTTP09=true`, test the listener on its default port with
 `printf 'GET /\r\n' | nc localhost 90`.
@@ -38,7 +38,7 @@ Separate list entries with commas. Spaces after commas become part of the next e
 | `KEEP_GEMINI` | Unset | Gemini URL patterns to exclude from link rewriting. |
 | `CONDENSE_LINKS` | Unset | Capsule paths where adjacent links share a line. Use `/,/about` for two paths or `*` for all paths. |
 | `CONDENSE_LINKS_AT_HEADINGS` | Unset | Exact Gemtext headings under which adjacent links share a line. Each match applies until the next heading. |
-| `EMBED_IMAGES` | Unset | Unset or empty keeps the link. `1` displays the link and image. Any other non-empty value displays only the image. |
+| `EMBED_IMAGES` | Unset | Unset or empty keeps the link. `1` displays the link and image. Any other non-empty value displays only the image. Unproxied Gemini URLs always remain links. |
 
 ### Link Exceptions
 
