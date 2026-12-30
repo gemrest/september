@@ -227,8 +227,6 @@ fn destination(
 ) -> Result<(Url, Route), url::ParseError> {
   let (mut url, route) = Route::from_path(http_request.path())?;
 
-  url.set_query(http_request.uri().query());
-
   if let Some(submission) = input_submission {
     let target = submission
       .target
@@ -244,14 +242,11 @@ fn destination(
     url.set_query(Some(
       &utf8_percent_encode(&input, UNRESERVED_QUERY_CHARACTERS).to_string(),
     ));
+  } else {
+    url.set_query(http_request.uri().query());
   }
 
   Ok((url, route))
-}
-
-fn redact_submitted_queries(original: &mut Url, destination: &mut Url) {
-  original.set_query(None);
-  destination.set_query(None);
 }
 
 #[allow(clippy::future_not_send)]
@@ -271,11 +266,9 @@ pub async fn respond(
     );
   }
 
-  let submitted = http_request.method() == Method::POST;
-  let submission = match (submitted, input_submission) {
-    (false, _) => None,
-    (true, Ok(form)) => Some(form),
-    (true, Err(error)) => {
+  let submission = match (http_request.method(), input_submission) {
+    (&Method::POST, Ok(form)) => Some(form),
+    (&Method::POST, Err(error)) => {
       let status = error.as_response_error().status_code();
 
       return Ok(
@@ -285,6 +278,7 @@ pub async fn respond(
           .body(status.to_string()),
       );
     }
+    _ => None,
   };
   let (mut url, route) = destination(&http_request, submission.as_deref())
     .map_err(ErrorBadRequest)?;
@@ -301,11 +295,12 @@ pub async fn respond(
   let status_code = http_status(status);
   let mut builder = HttpResponse::build(status_code);
 
-  if submitted {
-    redact_submitted_queries(&mut url, &mut fetched.url);
+  if submission.is_some() {
+    url.set_query(None);
+    fetched.url.set_query(None);
   }
 
-  if submitted || status == Status::SensitiveInput {
+  if submission.is_some() || status == Status::SensitiveInput {
     builder.insert_header((header::CACHE_CONTROL, "no-store"));
   }
 
@@ -388,14 +383,6 @@ mod tests {
       test::TestRequest,
     },
   };
-
-  #[test]
-  fn shows_the_status_when_the_capsule_omits_the_failure_message() {
-    let status = StatusCode::NOT_FOUND;
-
-    assert_eq!(super::failure_body(status, ""), "<p>404 Not Found</p>");
-    assert_eq!(super::failure_body(status, "A & B"), "<p>A &amp; B</p>");
-  }
 
   #[test]
   fn replaces_the_redirect_query_with_multiline_input() {

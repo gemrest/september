@@ -81,8 +81,8 @@ fn link_href(base: &Url, href: &str, route: Route) -> Option<String> {
   Some(route.href(&destination, &ENVIRONMENT.root))
 }
 
-fn is_numbered_text(text: &str) -> bool {
-  text.starts_with(|c: char| c.is_ascii_digit()) && text.get(1..3) == Some(". ")
+const fn is_numbered_text(text: &str) -> bool {
+  matches!(text.as_bytes(), [b'0'..=b'9', b'.', b' ', ..])
 }
 
 fn render_title(text: &str) -> String {
@@ -235,9 +235,13 @@ impl Renderer for ProxyRenderer<'_> {
       return true;
     }
 
-    if !matches!(node, Node::Link { .. }) {
-      self.close_links(html);
+    if let Node::Link { to, text } = node {
+      self.link_failed = self.render_link(to, text.as_deref(), html).is_none();
+
+      return true;
     }
+
+    self.close_links(html);
 
     if matches!(node, Node::Whitespace)
       || (!self.blank_line.is_empty()
@@ -248,29 +252,16 @@ impl Renderer for ProxyRenderer<'_> {
       return true;
     }
 
-    match node {
-      Node::Link { to, text } => {
-        self.link_failed =
-          self.render_link(to, text.as_deref(), html).is_none();
+    if let Node::Heading { level, text } = node {
+      self.condense_links = condense_path(self.url)
+        || ENVIRONMENT.condense_links_at_headings.contains(&node.to_gemtext());
 
-        true
+      if self.title.is_empty() && *level == HeadingLevel::One {
+        self.title = render_title(text);
       }
-
-      Node::Heading { level, text } => {
-        self.condense_links = condense_path(self.url)
-          || ENVIRONMENT
-            .condense_links_at_headings
-            .contains(&node.to_gemtext());
-
-        if self.title.is_empty() && *level == HeadingLevel::One {
-          self.title = render_title(text);
-        }
-
-        false
-      }
-
-      _ => false,
     }
+
+    false
   }
 
   fn finish(&mut self, html: &mut String) { self.close_links(html); }
@@ -293,11 +284,7 @@ pub fn from_gemini(
   };
   let html = germ::convert::html::from_string(content, &mut renderer);
 
-  if renderer.link_failed {
-    return None;
-  }
-
-  Some((renderer.title, html))
+  (!renderer.link_failed).then_some((renderer.title, html))
 }
 
 #[cfg(test)]
@@ -356,11 +343,11 @@ mod tests {
     let url = Url::parse("gemini://example.org/current").unwrap();
 
     for prefix in ["https://", "gemini://", "/proxy/", "//"] {
-      let content =
-        format!("=> {prefix}example.org:abc/ Broken\n=> /next Next");
+      let href = format!("{prefix}example.org:abc/");
+      let content = format!("=> {href} Broken\n=> /next Next");
       let (_, html) = from_gemini(&content, &url, Route::Root, true).unwrap();
 
-      assert!(html.contains("Broken</a>"));
+      assert!(html.contains(&format!(r#"href="{href}">Broken</a>"#)));
       assert!(html.ends_with("Next</a></p>"));
     }
   }
@@ -445,16 +432,16 @@ mod tests {
 
   #[test]
   fn escapes_numbered_html_across_gemtext_nodes() {
-    let gemtext = "1. <img src=x onerror=alert(1)>\n# 1. <img src=x \
-                   onerror=alert(1)>\n=> /next 1. <img src=x \
-                   onerror=alert(1)>\n* 1. <img src=x onerror=alert(1)>\n> 1. \
-                   <img src=x onerror=alert(1)>\n";
+    let label = "1. <img src=x onerror=alert(1)>";
+    let escaped = "1. &lt;img src=x onerror=alert(1)&gt;";
+    let gemtext =
+      format!("{label}\n# {label}\n=> /next {label}\n* {label}\n> {label}\n");
     let url = Url::parse("gemini://example.org/current").unwrap();
-    let (title, html) = from_gemini(gemtext, &url, Route::Root, true).unwrap();
+    let (title, html) = from_gemini(&gemtext, &url, Route::Root, true).unwrap();
 
-    assert_eq!(title, "1. &lt;img src=x onerror=alert(1)&gt;");
+    assert_eq!(title, escaped);
+    assert_eq!(html.matches(escaped).count(), 5);
     assert!(!html.contains("<img"));
-    assert!(html.contains("&lt;img"));
   }
 
   #[test]
@@ -462,10 +449,6 @@ mod tests {
     assert_eq!(
       render_text("1. <script>alert(1)</script>"),
       "1. &lt;script&gt;alert(1)&lt;/script&gt;"
-    );
-    assert_eq!(
-      render_text("1. <img src=x onerror=alert(1)>"),
-      "1. &lt;img src=x onerror=alert(1)&gt;"
     );
     assert_eq!(render_text("1. First item"), "1. First item");
   }

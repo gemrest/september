@@ -37,8 +37,10 @@ async fn serve_capsule(
        Notes\n",
     ),
     ("/missing", "51\r\n"),
+    ("/gone", "52 A & B\r\n"),
     ("/ask", "10 Question\r\n"),
-    ("/ask?a%2Bb", "20 text/gemini\r\nReceived\n"),
+    ("/ask?a%2Bb", "32 /answer?a%2Bb\r\n"),
+    ("/answer?a%2Bb", "20 text/gemini\r\nReceived\n"),
     ("/plain", "20 text/plain\r\nOriginal bytes\n"),
   ] {
     let (stream, _) = listener.accept().await?;
@@ -84,12 +86,12 @@ async fn exercise_proxy(
   http09_port: u16,
   host: &str,
 ) -> anyhow::Result<()> {
-  let get = |path: &str| {
+  let get = async |path: &str| {
     let request = format!(
       "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
     );
 
-    async move { exchange(port, &request).await }
+    exchange(port, &request).await
   };
   let page = get("/start").await?;
 
@@ -99,10 +101,17 @@ async fn exercise_proxy(
   assert!(page.contains(&format!("href=\"/proxy/{host}/raw?q#top\"")));
   assert!(get("/private").await?.starts_with("HTTP/1.1 403"));
 
-  let missing = get(&format!("/nocss/{host}/missing")).await?;
+  for (path, status, body) in [
+    ("missing", "HTTP/1.1 404 Not Found", "<p>404 Not Found</p>"),
+    ("gone", "HTTP/1.1 410 Gone", "<p>A &amp; B</p>"),
+  ] {
+    let response = get(&format!("/nocss/{host}/{path}")).await?;
+    let (headers, content) = response.split_once("\r\n\r\n").unwrap();
 
-  assert!(missing.starts_with("HTTP/1.1 404"));
-  assert!(missing.ends_with("<p>404 Not Found</p>"));
+    assert_eq!(headers.lines().next(), Some(status));
+    assert_eq!(content, body);
+  }
+
   assert!(get("/ask").await?.contains("<form method=\"post\">"));
 
   let oversized_form = format!("input={}", "a".repeat(33_000));
