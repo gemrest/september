@@ -42,7 +42,7 @@
           description = "Simple & Efficient Gemini-to-HTTP Proxy";
           license = licenses.gpl3Only;
           maintainers = [ maintainers.Fuwn ];
-          mainPackage = "september";
+          mainProgram = "september";
           platforms = platforms.linux;
         };
 
@@ -84,13 +84,14 @@
           with pkgs;
           mkShell.override
             {
-              stdenv = stdenvAdapters.useMoldLinker clangStdenv;
+              stdenv =
+                if stdenv.hostPlatform.isDarwin then clangStdenv else stdenvAdapters.useMoldLinker clangStdenv;
             }
             {
               RUST_SRC_PATH = "${pkgs.rust.packages.stable.rustPlatform.rustLibSrc}";
 
               buildInputs = [
-                cargo-make
+                just
                 openssl
                 pkg-config
                 cargo-watch

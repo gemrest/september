@@ -11,10 +11,17 @@ default:
   @just --list
 
 fetch:
-  curl https://raw.githubusercontent.com/Fuwn/justfiles/a6ca8a1b0475966ad10b68c44311ba3cb8b72a31/cargo.just > cargo.just
+  #!/bin/sh
+  set -eu
+
+  download=$(mktemp ./cargo.just.XXXXXXXX)
+
+  trap 'rm -f "$download"' EXIT
+  curl -fsS https://raw.githubusercontent.com/Fuwn/justfiles/a6ca8a1b0475966ad10b68c44311ba3cb8b72a31/cargo.just > "$download"
+  mv "$download" cargo.just
 
 fmt:
-  cargo +nightly fmt
+  RUSTUP_TOOLCHAIN=nightly cargo fmt
 
 # Build both architectures, then publish `latest` and the checked-out tag.
 publish-images:
