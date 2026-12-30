@@ -31,7 +31,7 @@ async fn main() -> std::io::Result<()> {
   pretty_env_logger::formatted_builder()
     .parse_filters(
       &std::env::var("RUST_LOG")
-        .unwrap_or_else(|_| "actix_web=info".to_string()),
+        .unwrap_or_else(|_| "september=warn,actix_web=info".to_string()),
     )
     .init();
 
