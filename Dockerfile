@@ -15,9 +15,8 @@ RUN sed -i '0,/^version = .*/s//version = "0.0.0"/' Cargo.toml \
 
 FROM toolchain AS git-sha
 
-COPY .git ./.git
-
-RUN git rev-parse HEAD > /git-sha || echo UNKNOWN > /git-sha
+RUN --mount=type=bind,target=/context \
+  git -C /context rev-parse HEAD > /git-sha 2>/dev/null || echo UNKNOWN > /git-sha
 
 FROM toolchain AS build
 

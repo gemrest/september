@@ -5,5 +5,4 @@
 !build.rs
 !Cargo.toml
 !Cargo.lock
-!Dockerfile
 !default.css
