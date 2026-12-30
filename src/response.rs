@@ -59,6 +59,13 @@ fn http_status(status: Status) -> StatusCode {
   }
 }
 
+fn failure_body(status: StatusCode, meta: &str) -> String {
+  let message =
+    if meta.trim().is_empty() { status.to_string() } else { html_escape(meta) };
+
+  format!("<p>{message}</p>")
+}
+
 fn document_head(language: &str, title: &str, include_css: bool) -> String {
   let mut head = format!(
     r#"<!DOCTYPE html><html{}><head><meta name="viewport" content="width=device-width, initial-scale=1.0">"#,
@@ -146,7 +153,18 @@ fn page_start(
   page
 }
 
-fn input_page(route: Route, fetched: &Fetched) -> String {
+fn input_response(
+  builder: &mut HttpResponseBuilder,
+  route: Route,
+  fetched: &Fetched,
+  plain: bool,
+) -> HttpResponse {
+  if route == Route::Raw || plain {
+    return builder
+      .content_type("text/plain; charset=utf-8")
+      .body(fetched.response.meta().to_owned());
+  }
+
   let prompt = html_escape(fetched.response.meta());
   let mut page = page_start(route, fetched, "", &prompt);
   let input_field = if fetched.response.status() == Status::SensitiveInput {
@@ -164,7 +182,7 @@ fn input_page(route: Route, fetched: &Fetched) -> String {
     input_field,
   );
 
-  page
+  builder.content_type("text/html; charset=utf-8").body(page)
 }
 
 fn proxy_information(
@@ -211,9 +229,7 @@ fn destination(
 
   url.set_query(http_request.uri().query());
 
-  if let Some(submission) =
-    input_submission.filter(|_| http_request.method() == Method::POST)
-  {
+  if let Some(submission) = input_submission {
     let target = submission
       .target
       .as_deref()
@@ -241,7 +257,7 @@ fn redact_submitted_queries(original: &mut Url, destination: &mut Url) {
 #[allow(clippy::future_not_send)]
 pub async fn respond(
   http_request: HttpRequest,
-  input_submission: Option<Form<InputSubmission>>,
+  input_submission: Result<Form<InputSubmission>, Error>,
 ) -> Result<HttpResponse, Error> {
   let path = http_request.path();
 
@@ -255,21 +271,35 @@ pub async fn respond(
     );
   }
 
-  let (mut url, route) =
-    destination(&http_request, input_submission.as_deref())
-      .map_err(ErrorBadRequest)?;
+  let submitted = http_request.method() == Method::POST;
+  let submission = match (submitted, input_submission) {
+    (false, _) => None,
+    (true, Ok(form)) => Some(form),
+    (true, Err(error)) => {
+      let status = error.as_response_error().status_code();
+
+      return Ok(
+        HttpResponse::build(status)
+          .insert_header((header::CACHE_CONTROL, "no-store"))
+          .content_type("text/plain; charset=utf-8")
+          .body(status.to_string()),
+      );
+    }
+  };
+  let (mut url, route) = destination(&http_request, submission.as_deref())
+    .map_err(ErrorBadRequest)?;
   let mut fetched =
     tokio::time::timeout(proxy::MAXIMUM_DURATION, proxy::fetch(&url))
       .await
       .map_err(|_| ErrorGatewayTimeout("The Gemini request timed out."))??;
-  let submitted = http_request.method() == Method::POST;
   let response = &fetched.response;
   let status = response.status();
   let plain = ENVIRONMENT.plain_text_route.iter().any(|pattern| {
     route::matches_pattern(pattern, path)
       || route::matches_pattern(pattern, path.trim_end_matches('/'))
   });
-  let mut builder = HttpResponse::build(http_status(status));
+  let status_code = http_status(status);
+  let mut builder = HttpResponse::build(status_code);
 
   if submitted {
     redact_submitted_queries(&mut url, &mut fetched.url);
@@ -280,19 +310,7 @@ pub async fn respond(
   }
 
   if status.category() == Some(StatusCategory::Input) {
-    if route == Route::Raw || plain {
-      return Ok(
-        builder
-          .content_type("text/plain; charset=utf-8")
-          .body(response.meta().to_owned()),
-      );
-    }
-
-    return Ok(
-      builder
-        .content_type("text/html; charset=utf-8")
-        .body(input_page(route, &fetched)),
-    );
+    return Ok(input_response(&mut builder, route, &fetched, plain));
   }
 
   let successful = status.category() == Some(StatusCategory::Success);
@@ -328,14 +346,18 @@ pub async fn respond(
 
   builder.content_type("text/html; charset=utf-8");
 
-  let content = response.content().unwrap_or_default();
   let use_default_css =
     route != Route::NoCss && ENVIRONMENT.css_external.is_none();
   let conversion_started_at = Instant::now();
-  let Some((title, body)) =
+  let (title, body) = if successful {
+    let content = response.content().unwrap_or_default();
+
     crate::html::from_gemini(&content, &fetched.url, route, use_default_css)
-  else {
-    return Err(ErrorBadGateway("could not convert Gemini content to HTML"));
+      .ok_or_else(|| {
+        ErrorBadGateway("could not convert Gemini content to HTML")
+      })?
+  } else {
+    (String::new(), failure_body(status_code, response.meta()))
   };
   let conversion_duration = conversion_started_at.elapsed();
 
@@ -347,10 +369,8 @@ pub async fn respond(
 
   if successful && use_default_css {
     let _ = write!(&mut page, "<main>{body}</main>");
-  } else if successful {
-    page.push_str(&body);
   } else {
-    let _ = write!(&mut page, "<p>{}</p>", html_escape(response.meta()));
+    page.push_str(&body);
   }
 
   page.push_str(&proxy_information(&url, &fetched, conversion_duration));
@@ -365,14 +385,22 @@ mod tests {
     actix_web::{
       HttpResponse, ResponseError,
       http::{StatusCode, header},
+      test::TestRequest,
     },
   };
 
   #[test]
+  fn shows_the_status_when_the_capsule_omits_the_failure_message() {
+    let status = StatusCode::NOT_FOUND;
+
+    assert_eq!(super::failure_body(status, ""), "<p>404 Not Found</p>");
+    assert_eq!(super::failure_body(status, "A & B"), "<p>A &amp; B</p>");
+  }
+
+  #[test]
   fn replaces_the_redirect_query_with_multiline_input() {
-    let request = actix_web::test::TestRequest::post()
-      .uri("/proxy/example.org/start")
-      .to_http_request();
+    let request =
+      TestRequest::post().uri("/proxy/example.org/start").to_http_request();
     let submission = super::InputSubmission {
       target: Some("gemini://example.org/search?action=go".into()),
       input:  "a+b&c%\r\nsecond\tline".into(),
@@ -393,9 +421,8 @@ mod tests {
     let head = document_head(language, "Title", false);
 
     assert!(head.starts_with(
-      "<!DOCTYPE html><html lang=\"en&quot; onload=&quot;alert(1)\""
+      "<!DOCTYPE html><html lang=\"en&quot; onload=&quot;alert(1)\">"
     ));
-    assert!(!head.contains(" onload=\""));
     assert!(
       document_head("en&quot; onload=alert(1)", "Title", false).starts_with(
         "<!DOCTYPE html><html lang=\"en&amp;quot; onload=alert(1)\""
