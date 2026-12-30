@@ -24,7 +24,8 @@ impl Route {
   pub fn href(self, destination: &Url, root: &str) -> String {
     if self == Self::Root {
       if let Some(path) = destination.as_str().strip_prefix(root) {
-        let request_path = path.split(['?', '#']).next().unwrap_or(path);
+        let request_path =
+          path.split_once(['?', '#']).map_or(path, |(prefix, _)| prefix);
 
         if request_path.is_empty() && destination.path().is_empty() {
           return format!("/{path}");

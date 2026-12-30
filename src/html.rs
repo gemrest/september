@@ -26,7 +26,10 @@ pub fn html_escape(input: &str) -> String {
 fn sanitize_href(href: &str) -> String {
   let cleaned =
     href.chars().filter(|c| !c.is_ascii_control()).collect::<String>();
-  let scheme = cleaned.split(':').next().unwrap_or("").to_ascii_lowercase();
+  let scheme = cleaned
+    .split_once(':')
+    .map_or(cleaned.as_str(), |(prefix, _)| prefix)
+    .to_ascii_lowercase();
 
   if matches!(scheme.as_str(), "javascript" | "data" | "vbscript") {
     return "#".to_string();
@@ -78,11 +81,36 @@ fn link_href(base: &Url, href: &str, route: Route) -> Option<String> {
   Some(route.href(&destination, &ENVIRONMENT.root))
 }
 
-fn render_text(text: &str) -> String {
-  let is_ordered_list = text.starts_with(|c: char| c.is_ascii_digit())
-    && text.get(1..3) == Some(". ");
+fn is_numbered_text(text: &str) -> bool {
+  text.starts_with(|c: char| c.is_ascii_digit()) && text.get(1..3) == Some(". ")
+}
 
-  if is_ordered_list {
+fn render_title(text: &str) -> String {
+  if is_numbered_text(text) {
+    return html_escape(text.trim());
+  }
+
+  let arena = comrak::Arena::new();
+  let document =
+    comrak::parse_document(&arena, text, &comrak::Options::default());
+  let mut first = document;
+
+  while let Some(child) = first.first_child() {
+    first = child;
+  }
+
+  let leaf = first.data();
+
+  match &leaf.value {
+    comrak::nodes::NodeValue::CodeBlock(code)
+      if !code.literal.trim().is_empty() =>
+      html_escape(code.literal.trim()),
+    _ => html_escape(document.collect_text().trim()),
+  }
+}
+
+fn render_text(text: &str) -> String {
+  if is_numbered_text(text) {
     html_escape(text)
   } else {
     comrak::markdown_to_html(text, &comrak::Options::default())
@@ -92,28 +120,31 @@ fn render_text(text: &str) -> String {
 }
 
 fn embedded_image(href: &str, label: &str, mode: &str) -> Option<String> {
-  let href_path = href.split(['?', '#']).next().unwrap_or(href);
+  if href.starts_with("gemini:") {
+    return None;
+  }
+
+  let href_path = href.split_once(['?', '#']).map_or(href, |(path, _)| path);
   let extension = std::path::Path::new(href_path).extension()?.to_str()?;
 
   if !["png", "jpg", "jpeg", "gif", "webp", "svg"].contains(&extension) {
     return None;
   }
 
+  let href = sanitize_href(href);
   let mut html = String::new();
 
   if mode == "1" {
     let _ = write!(
       &mut html,
-      "<p><a href=\"{}\">{}</a> <i>Embedded below</i></p>",
-      sanitize_href(href),
+      "<p><a href=\"{href}\">{}</a> <i>Embedded below</i></p>",
       render_text(label).trim(),
     );
   }
 
   let _ = write!(
     &mut html,
-    "<p><img src=\"{}\" alt=\"{}\" /></p>",
-    sanitize_href(href),
+    "<p><img src=\"{href}\" alt=\"{}\" /></p>",
     html_escape(label),
   );
 
@@ -166,16 +197,13 @@ impl ProxyRenderer<'_> {
       return Some(());
     }
 
-    if !self.links_open {
-      html.push_str("<p>");
+    if self.links_open && self.condense_links {
+      html.push_str(r#" <span class="gemini-fragment">|</span> "#);
+    } else {
+      html.push_str(if self.links_open { "<br />" } else { "<p>" });
       html.push_str(GEMINI_FRAGMENT);
 
       self.links_open = true;
-    } else if self.condense_links {
-      html.push_str(r#" <span class="gemini-fragment">|</span> "#);
-    } else {
-      html.push_str("<br />");
-      html.push_str(GEMINI_FRAGMENT);
     }
 
     let _ = write!(
@@ -211,9 +239,9 @@ impl Renderer for ProxyRenderer<'_> {
       self.close_links(html);
     }
 
-    if !self.blank_line.is_empty()
-      && (matches!(node, Node::Whitespace)
-        || matches!(node, Node::Text(text) if text.trim().is_empty()))
+    if matches!(node, Node::Whitespace)
+      || (!self.blank_line.is_empty()
+        && matches!(node, Node::Text(text) if text.trim().is_empty()))
     {
       html.push_str(self.blank_line);
 
@@ -235,7 +263,7 @@ impl Renderer for ProxyRenderer<'_> {
             .contains(&node.to_gemtext());
 
         if self.title.is_empty() && *level == HeadingLevel::One {
-          self.title = render_text(text).trim().to_string();
+          self.title = render_title(text);
         }
 
         false
@@ -312,14 +340,15 @@ mod tests {
   #[test]
   fn embeds_images_as_separate_paragraphs() {
     assert_eq!(
-      embedded_image("gemini://example.org/a.png", "A", "1").as_deref(),
+      embedded_image("https://example.org/a.png?x&y", "A", "1").as_deref(),
       Some(
-        "<p><a href=\"gemini://example.org/a.png\">A</a> <i>Embedded \
-         below</i></p><p><img src=\"gemini://example.org/a.png\" alt=\"A\" \
-         /></p>"
+        "<p><a href=\"https://example.org/a.png?x&amp;y\">A</a> <i>Embedded \
+         below</i></p><p><img src=\"https://example.org/a.png?x&amp;y\" \
+         alt=\"A\" /></p>"
       )
     );
-    assert_eq!(embedded_image("gemini://example.org/a.txt", "A", "1"), None);
+    assert_eq!(embedded_image("/proxy/example.org/a.txt", "A", "1"), None);
+    assert_eq!(embedded_image("gemini://example.org/a.png", "A", "2"), None);
   }
 
   #[test]
@@ -337,21 +366,44 @@ mod tests {
   }
 
   #[test]
+  fn uses_the_first_heading_as_the_title_despite_extra_spaces() {
+    let url = Url::parse("gemini://example.org/current").unwrap();
+
+    for (heading, expected) in [
+      ("#     Report", "Report"),
+      ("#     1. Introduction", "1. Introduction"),
+      ("#     *A* & <B>", "*A* &amp; &lt;B&gt;"),
+      ("# -     Report", "Report"),
+      ("# >     Report", "Report"),
+      ("# - >     *A* & <B>", "*A* &amp; &lt;B&gt;"),
+      ("# Report\r\r    Example", "Report"),
+      ("# > ~~~\rReport", "Report"),
+    ] {
+      let content = format!("{heading}\n# Other");
+      let (title, html) =
+        from_gemini(&content, &url, Route::Root, true).unwrap();
+
+      assert!(html.contains(expected), "{html}");
+      assert_eq!(title, expected);
+    }
+  }
+
+  #[test]
   fn preserves_formatting_in_standard_elements() {
     let url = Url::parse("gemini://example.org/current").unwrap();
     let (title, html) = from_gemini(
-      "# *Title*\nText **bold**\n* One\n* Two\n> Quote\n```alt\n<&>\"'\n\n```",
+      "# *A* & B\nText **bold**\n* One\n* Two\n> Quote\n```alt\n<&>\"'\n\n```",
       &url,
       Route::Root,
       true,
     )
     .unwrap();
 
-    assert_eq!(title, "<em>Title</em>");
+    assert_eq!(title, "A &amp; B");
     assert_eq!(
       html,
       concat!(
-        "<h1><em>Title</em>\n</h1><p>Text <strong>bold</strong>\n</p>",
+        "<h1><em>A</em> &amp; B\n</h1><p>Text <strong>bold</strong>\n</p>",
         "<ul><li>One\n</li>\n<li>Two\n</li></ul>",
         "<blockquote>Quote\n</blockquote><pre>&lt;&amp;&gt;&quot;'\n</pre>",
       ),
@@ -382,7 +434,7 @@ mod tests {
 
     assert!(
       from_gemini(
-        "Text\n=> //[invalid Broken\n# Heading",
+        "Text\n=> //[invalid Broken\n# Heading\n=> /next Next",
         &url,
         Route::Root,
         true
@@ -400,7 +452,7 @@ mod tests {
     let url = Url::parse("gemini://example.org/current").unwrap();
     let (title, html) = from_gemini(gemtext, &url, Route::Root, true).unwrap();
 
-    assert!(!title.contains("<img"));
+    assert_eq!(title, "1. &lt;img src=x onerror=alert(1)&gt;");
     assert!(!html.contains("<img"));
     assert!(html.contains("&lt;img"));
   }
