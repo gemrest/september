@@ -47,10 +47,9 @@ pub async fn serve() {
   }
 }
 
-async fn handle(stream: tokio::net::TcpStream) -> anyhow::Result<()> {
-  let (reader, mut writer) = stream.into_split();
+async fn handle(mut stream: tokio::net::TcpStream) -> anyhow::Result<()> {
   let mut reader =
-    BufReader::new(reader).take(MAXIMUM_REQUEST_LINE_BYTES as u64 + 1);
+    BufReader::new(&mut stream).take(MAXIMUM_REQUEST_LINE_BYTES as u64 + 1);
   let mut request_line = String::new();
 
   tokio::time::timeout(
@@ -69,24 +68,24 @@ async fn handle(stream: tokio::net::TcpStream) -> anyhow::Result<()> {
   let fetched = proxy::fetch(&url).await?;
 
   if let Some(content) = fetched.response.content_bytes() {
-    writer.write_all(content).await?;
+    stream.write_all(content).await?;
   }
 
-  writer.shutdown().await?;
+  stream.shutdown().await?;
 
   Ok(())
 }
 
 fn parse_request(line: &str) -> anyhow::Result<&str> {
   let line = line.trim();
+  let target = line
+    .strip_prefix("GET ")
+    .and_then(|request| request.split_whitespace().next())
+    .unwrap_or(line);
 
-  if let Some(target) = line.strip_prefix("GET ") {
-    return Ok(target.split_whitespace().next().unwrap_or("/"));
-  }
+  anyhow::ensure!(target.starts_with('/'), "invalid HTTP/0.9 request");
 
-  anyhow::ensure!(line.starts_with('/'), "invalid HTTP/0.9 request: {line}");
-
-  Ok(line)
+  Ok(target)
 }
 
 #[cfg(test)]
@@ -96,8 +95,10 @@ mod tests {
   #[test]
   fn accepts_bare_paths_and_get_request_lines() {
     assert_eq!(parse_request("/page\r\n").unwrap(), "/page");
+    assert_eq!(parse_request("GET /page\r\n").unwrap(), "/page");
     assert_eq!(parse_request("GET /page HTTP/1.0\r\n").unwrap(), "/page");
     assert!(parse_request("GET\r\n").is_err());
+    assert!(parse_request("GET page\r\n").is_err());
     assert!(parse_request("page\r\n").is_err());
   }
 }
